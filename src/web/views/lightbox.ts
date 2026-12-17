@@ -1,4 +1,4 @@
-// An image shown full size over the panel, with the PR's other images one key away. It opens fitted
+// An image shown full size over the panel, with the MR's other images one key away. It opens fitted
 // to the panel; a click toggles real size at the point clicked, a mouse wheel or a pinch zooms around
 // the pointer, and a drag, a trackpad scroll or the arrow keys pan the zoomed image.
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../../vendor/preact.mjs'
@@ -247,7 +247,7 @@ export function Lightbox() {
                 </button>`
             : null
         }
-        <button class="icon-btn" title="Open on GitHub" aria-label="Open on GitHub" onClick=${() => openExternal(url)}>
+        <button class="icon-btn" title="Open on GitLab" aria-label="Open on GitLab" onClick=${() => openExternal(url)}>
           <${Icon} name="externalLink" />
         </button>
         <button class="icon-btn" title="Close (Esc)" aria-label="Close" onClick=${closeLightbox}>
@@ -269,7 +269,7 @@ export function Lightbox() {
         failed
           ? html`<div class="lightbox-failed">
               <p class="muted">Could not load this image.</p>
-              <button class="btn outline sm" onClick=${() => openExternal(url)}>Open on GitHub</button>
+              <button class="btn outline sm" onClick=${() => openExternal(url)}>Open on GitLab</button>
             </div>`
           : data
             ? html`<img

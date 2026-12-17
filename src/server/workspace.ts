@@ -266,7 +266,7 @@ export function orcaWorkspaces(
 export type OrcaWorkspaces = ReturnType<typeof orcaWorkspaces>
 
 /**
- * A path from the PR, normalized relative to the worktree. GitHub paths use forward slashes, so a
+ * A path from the MR, normalized relative to the worktree. GitLab paths use forward slashes, so a
  * backslash, a parent segment, an absolute path or a leading dash (read as a CLI option) is refused.
  */
 export function insideWorktree(dir: string, path: string): string | null {
@@ -287,7 +287,7 @@ export async function openFile(dir: string, path: string, line: number | null): 
 }
 
 /**
- * Removes a merged PR's worktree the way Orca's own "Delete Workspace" does: its archive hooks run,
+ * Removes a merged MR's worktree the way Orca's own "Delete Workspace" does: its archive hooks run,
  * uncommitted changes block it, and the local branch goes only when Git proves it merged. No host
  * method removes a workspace, so the CLI does.
  */
@@ -297,7 +297,7 @@ export async function removeWorktree(dir: string): Promise<void> {
 }
 
 /**
- * The agent to show for a worktree: the one whose question names the pull request, else its first
+ * The agent to show for a worktree: the one whose question names the merge request, else its first
  * agent. A plain shell is no agent: the worktree itself is then what there is to open.
  */
 export function agentTerminal(rows: TerminalRow[], asking: string[]): { terminalId: string | null; asking: boolean } {

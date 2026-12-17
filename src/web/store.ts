@@ -19,7 +19,7 @@ import type {
 import { errorText, type Tone } from '../ui/format'
 import { useEffect, useReducer } from '../vendor/preact.mjs'
 
-/** Where the panel stands: the workspace's own PR, its repository's list, or a PR or issue picked from it. */
+/** Where the panel stands: the workspace's own MR, its repository's list, or a MR or issue picked from it. */
 export type View =
   | { kind: 'workspace' }
   | { kind: 'list' }
@@ -42,13 +42,13 @@ export type FixDraft = {
 export type State = {
   view: View
   workspace: WorkspaceRef | null
-  /** What the workspace's branch has: its PR, or none and the repository it belongs to. */
+  /** What the workspace's branch has: its MR, or none and the repository it belongs to. */
   probe: Probe | null
   probeError: string | null
   pr: PullRequest | null
   /** The issue on screen, when the view is one. */
   issue: Issue | null
-  /** When GitHub last confirmed what the panel shows, for the "Updated" cue beside Refresh. */
+  /** When GitLab last confirmed what the panel shows, for the "Updated" cue beside Refresh. */
   checkedAt: number | null
   loadError: string | null
   tab: string
@@ -60,7 +60,7 @@ export type State = {
   patches: Record<string, string | null | 'loading'>
   fix: FixDraft | null
   listState: PullState
-  /** Whether the repository list shows pull requests or issues. */
+  /** Whether the repository list shows merge requests or issues. */
   listKind: ListKind
   pulls: { key: string; data: RepoPulls } | null
   inbox: Inbox | null
@@ -68,13 +68,13 @@ export type State = {
   listLoading: boolean
   /** A full page or a forced check is on its way: the refresh icon turns, nothing else moves. */
   refreshing: boolean
-  /** The PRs and issues the focused worktree's agents named, newest first. */
+  /** The MRs and issues the focused worktree's agents named, newest first. */
   mentions: Mention[]
   /** When the list last showed them: what came after counts as new on the back button. */
   mentionsReadAt: number
-  /** The questions the focused worktree's agents wait on that name a pull request or an issue. */
+  /** The questions the focused worktree's agents wait on that name a merge request or an issue. */
   questions: AgentQuestion[]
-  /** The agent working on a pull request, by `owner/repo#N`: a terminal of the worktree on its branch. */
+  /** The agent working on a merge request, by `owner/repo#N`: a terminal of the worktree on its branch. */
   agent: { key: string; terminalId: string; asking: boolean } | null
   /** The images of the page in reading order, and the one shown full size. */
   lightbox: { urls: string[]; index: number } | null
@@ -139,20 +139,21 @@ export function openExternal(url: string): void {
 let loadedFingerprint: string | null = null
 let loadedKey: string | null = null
 
-const keyOf = (p: { repo: string; number: number }) => `${p.repo}#${p.number}`
+const keyOf = (p: { repo: string; number: number; kind?: string }) =>
+  `${p.repo}${p.kind === 'issue' ? '#' : '!'}${p.number}`
 
-/** The repository the list shows: the picked PR's or issue's, else the workspace's. */
+/** The repository the list shows: the picked MR's or issue's, else the workspace's. */
 export function currentRepo(): string | null {
   const view = state.view
   return view.kind === 'pr' || view.kind === 'issue' ? view.repo : (state.probe?.repo ?? null)
 }
 
-/** The workspace branch's PR, when it has one, so the list can lead back to it. */
+/** The workspace branch's MR, when it has one, so the list can lead back to it. */
 export function workspacePullRequest(): { repo: string; number: number } | null {
   return state.probe?.status === 'found' ? { repo: state.probe.repo, number: state.probe.number } : null
 }
 
-/** The list is on screen: asked for, or standing in for a missing workspace or PR. */
+/** The list is on screen: asked for, or standing in for a missing workspace or MR. */
 export function showsList(): boolean {
   if (state.view.kind === 'list') return true
   return state.view.kind === 'workspace' && (!state.workspace || state.probe?.status === 'none')
@@ -193,13 +194,13 @@ async function refreshingWhile<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Shows the PR's page; answers the fingerprint of the state it shows, null when none is shown. */
+/** Shows the MR's page; answers the fingerprint of the state it shows, null when none is shown. */
 async function load(repo: string, number: number): Promise<string | null> {
   try {
     const { pr: next, fingerprint } = await refreshingWhile(() =>
       request('pr.get', { repo, number }, { timeoutMs: 60_000 })
     )
-    // the user moved to another PR while this one loaded
+    // the user moved to another MR while this one loaded
     if (displayedKey() !== keyOf(next)) return null
     const samePr = loadedKey === keyOf(next)
     setState({ pr: next, loadError: null, ...(samePr ? {} : { files: null, patches: {} }) })
@@ -247,7 +248,7 @@ async function probeShown(force: boolean, maxAgeMs: number | null = null): Promi
   if (view.kind === 'issue') return loadIssue(view)
   try {
     if (view.kind === 'pr') {
-      // a PR not on screen yet is fetched beside its probe rather than after it
+      // a MR not on screen yet is fetched beside its probe rather than after it
       const early = loadedKey === keyOf(view) ? null : load(view.repo, view.number)
       const answer = await request('pr.probe', { target: view, force, maxAgeMs }, { timeoutMs: 60_000 })
       if (state.view !== view) return 0
@@ -266,7 +267,7 @@ async function probeShown(force: boolean, maxAgeMs: number | null = null): Promi
       { target: { kind: 'workspace', workspace }, force, maxAgeMs },
       { timeoutMs: 60_000 }
     )
-    // the focus moved while GitHub answered: this answer describes a worktree no longer shown
+    // the focus moved while GitLab answered: this answer describes a worktree no longer shown
     if (state.workspace !== workspace) return 0
     setState({ probe: answer, probeError: null, checkedAt: answer.checkedAt })
     if (state.view.kind !== 'workspace') return Math.max(answer.nextCheckMs, 30_000)
@@ -338,7 +339,7 @@ export function setWorkspace(next: WorkspaceRef | null): boolean {
 }
 
 /**
- * A worktree the panel never showed may still have its PR in the worker's cache, prefetched or
+ * A worktree the panel never showed may still have its MR in the worker's cache, prefetched or
  * read for another panel: it draws at once, and the probe that follows only refetches a change.
  */
 async function drawCached(workspace: WorkspaceRef): Promise<void> {
@@ -355,7 +356,7 @@ async function drawCached(workspace: WorkspaceRef): Promise<void> {
   }
 }
 
-/** The repository's list, of pull requests or issues: a back button leads to the kind it came from. */
+/** The repository's list, of merge requests or issues: a back button leads to the kind it came from. */
 export function showList(kind: ListKind = state.listKind): void {
   setState({ view: { kind: 'list' }, listKind: kind, mentionsReadAt: Date.now() })
   void loadList()
@@ -373,7 +374,7 @@ export function showIssue(repo: string, number: number): void {
   void check(true)
 }
 
-/** Opens a PR in the panel: the workspace's own one goes back to the workspace view. */
+/** Opens a MR in the panel: the workspace's own one goes back to the workspace view. */
 export function showPullRequest(repo: string, number: number): void {
   const own = workspacePullRequest()
   const view: View =
@@ -420,7 +421,7 @@ export async function openInOrca(repo: string, number: number): Promise<void> {
   }
 }
 
-/** Deletes the focused workspace once its PR is merged; Orca then focuses another one. */
+/** Deletes the focused workspace once its MR is merged; Orca then focuses another one. */
 export async function removeWorkspace(): Promise<void> {
   const ref = state.workspace
   if (state.view.kind !== 'workspace' || !ref || isRemoving(ref)) return
@@ -438,7 +439,7 @@ export function isRemoving(ref: WorkspaceRef | null): boolean {
   return state.removing.some((each) => sameWorkspace(each, ref))
 }
 
-/** Opens a file of the workspace's own PR in Orca's editor; a picked PR's branch is not checked out here. */
+/** Opens a file of the workspace's own MR in Orca's editor; a picked MR's branch is not checked out here. */
 export async function openFile(path: string, line: number | null = null): Promise<void> {
   if (state.view.kind !== 'workspace' || !state.workspace) return
   try {
@@ -610,7 +611,7 @@ export function setListKind(listKind: ListKind): void {
 
 /** Each image is fetched once per panel run; the signed query changes, the path does not. */
 const images = new Map<string, Promise<string>>()
-/** Three downloads at a time: a PR's screenshots arrive together instead of one after another. */
+/** Three downloads at a time: a MR's screenshots arrive together instead of one after another. */
 const IMAGE_LANES = 3
 let running = 0
 const waiting: (() => void)[] = []
@@ -666,7 +667,7 @@ export function closeLightbox(): void {
   setState({ lightbox: null })
 }
 
-/** The mentions worth a row: the worktree's own PR is already the panel's main view. */
+/** The mentions worth a row: the worktree's own MR is already the panel's main view. */
 export function shownMentions(): Mention[] {
   const own = workspacePullRequest()
   return state.mentions.filter((mention) => !own || keyOf(mention) !== keyOf(own))
@@ -721,7 +722,7 @@ export async function loadQuestions(): Promise<void> {
   }
 }
 
-/** Finds the agent working on the pull request on screen; none when no worktree in Orca is on its branch. */
+/** Finds the agent working on the merge request on screen; none when no worktree in Orca is on its branch. */
 export async function findAgent(pr: { repo: string; number: number; headRefName: string }): Promise<void> {
   const key = keyOf(pr)
   try {

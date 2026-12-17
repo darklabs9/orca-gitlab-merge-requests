@@ -1,6 +1,6 @@
-// One PR in Orca's sidebar: a header that stays put with the merge state and its action, then
+// One MR in Orca's sidebar: a header that stays put with the merge state and its action, then
 // segmented tabs. The layout follows the side panels of agent IDEs (status first, merge beside it)
-// rather than github.com's wide page.
+// rather than GitLab's wide page.
 import type {
   AgentQuestion,
   Actor,
@@ -86,7 +86,7 @@ const checksText = (failing: number, running: number, passed: number) =>
 
 const spinIf = (icon: IconName) => (icon === 'loaderCircle' ? ' spin' : '')
 
-/** The one line a reader needs first: what stands between this PR and its merge, worst first. */
+/** The one line a reader needs first: what stands between this MR and its merge, worst first. */
 function summaryOf(pr: PullRequest): { tone: Tone; icon: IconName; label: string } {
   const failing = pr.checks.filter((c) => c.status === 'failure').length
   const running = pr.checks.filter((c) => c.status === 'pending' || c.status === 'queued').length
@@ -109,7 +109,7 @@ function summaryOf(pr: PullRequest): { tone: Tone; icon: IconName; label: string
   return { tone: 'warning', icon: 'circleAlert', label: 'Blocked by branch rules' }
 }
 
-/** The workspace's agents work on its branch, so a PR picked from the list gets no drawer. */
+/** The workspace's agents work on its branch, so a MR picked from the list gets no drawer. */
 function FixWithAgent({
   fixKey,
   target,
@@ -171,11 +171,11 @@ function StatusLine({ icon, tone, children }: { icon: IconName; tone: Tone; chil
   </div>`
 }
 
-/** The method picked in the details, remembered per PR for this panel run, else the repository's default. */
+/** The method picked in the details, remembered per MR for this panel run, else the repository's default. */
 const chosenMethods = new Map<string, MergeMethod>()
-const methodOf = (pr: PullRequest) => chosenMethods.get(`${pr.repo}#${pr.number}`) ?? pr.defaultMergeMethod
+const methodOf = (pr: PullRequest) => chosenMethods.get(`${pr.repo}!${pr.number}`) ?? pr.defaultMergeMethod
 
-/** The merged PR is the workspace's own and the workspace can go: not the main checkout. */
+/** The merged MR is the workspace's own and the workspace can go: not the main checkout. */
 function deletable(pr: PullRequest): boolean {
   const { view, workspace, probe } = useAppState()
   return (
@@ -244,11 +244,12 @@ function StatusCard({ pr }: { pr: PullRequest }) {
   const blocked = summary.tone === 'danger' || summary.tone === 'warning'
   const [open, setOpen] = useState(blocked)
   const [, setMethod] = useState(methodOf(pr))
+  const [confirmRebase, setConfirmRebase] = useState(false)
   const [confirmAdmin, setConfirmAdmin] = useState(false)
   // a blocker that appears opens the details; one that clears folds them again
   useEffect(() => setOpen(blocked), [blocked])
   const idle = busy === null
-  const key = `${pr.repo}#${pr.number}`
+  const key = `${pr.repo}!${pr.number}`
   const failing = pr.checks.filter((c) => c.status === 'failure').length
   const running = pr.checks.filter((c) => c.status === 'pending' || c.status === 'queued').length
   const passed = pr.checks.filter((c) => c.status === 'success').length
@@ -317,12 +318,13 @@ function StatusCard({ pr }: { pr: PullRequest }) {
                   ? html`<${StatusLine} icon="circleAlert" tone="warning">
                       <span>Behind <span class="ref">${pr.baseRefName}</span></span>
                       <div class="row">
+                        ${confirmRebase ? html`<button class="btn ghost sm" onClick=${() => setConfirmRebase(false)}>Cancel</button>` : null}
                         <button
                           class="btn outline sm"
                           disabled=${!idle}
-                          onClick=${() => act('Updating branch', { kind: 'updateBranch', rebase: false })}
+                          onClick=${() => (confirmRebase ? act('Rebasing', { kind: 'updateBranch', rebase: true }) : setConfirmRebase(true))}
                         >
-                          Update branch
+                          ${confirmRebase ? 'Confirm rebase' : 'Rebase branch'}
                         </button>
                       </div>
                     <//>`
@@ -369,7 +371,7 @@ function StatusCard({ pr }: { pr: PullRequest }) {
                       : html`<button
                           class="btn outline sm"
                           disabled=${!idle}
-                          onClick=${() => act('Enabling auto-merge', { kind: 'enableAutoMerge', method: methodOf(pr) })}
+                          onClick=${() => act('Enabling auto-merge', { kind: 'enableAutoMerge', headOid: pr.headOid, method: methodOf(pr) })}
                         >
                           Enable auto-merge
                         </button>`
@@ -435,10 +437,10 @@ function Header({ pr }: { pr: PullRequest }) {
   useEffect(() => {
     void findAgent(pr)
   }, [pr.repo, pr.number, pr.headRefName, questions, workspace])
-  const working = agent && agent.key === `${pr.repo}#${pr.number}` ? agent : null
+  const working = agent && agent.key === `${pr.repo}!${pr.number}` ? agent : null
   return html`<div class="topbar">
       <button class="btn ghost sm back" onClick=${() => showList('pr')}>
-        <${Icon} name="chevronLeft" size=${14} />Pull requests<${NewMentions} />
+        <${Icon} name="chevronLeft" size=${14} />Merge requests<${NewMentions} />
       </button>
       <span class="grow"></span>
       ${checkedAt ? html`<span class="xxs muted">Updated ${freshness(checkedAt)}</span>` : null}
@@ -446,8 +448,8 @@ function Header({ pr }: { pr: PullRequest }) {
         working
           ? html`<button
               class=${`icon-btn${working.asking ? ' asked' : ''}`}
-              title=${working.asking ? 'Open the agent asking about this pull request' : 'Open agent'}
-              aria-label=${working.asking ? 'Open the agent asking about this pull request' : 'Open agent'}
+              title=${working.asking ? 'Open the agent asking about this merge request' : 'Open agent'}
+              aria-label=${working.asking ? 'Open the agent asking about this merge request' : 'Open agent'}
               onClick=${() => openAgent(working.terminalId)}
             >
               <${Icon} name="bot" />
@@ -467,14 +469,14 @@ function Header({ pr }: { pr: PullRequest }) {
       <button class="icon-btn" title="Refresh" aria-label="Refresh" onClick=${() => check(true)}>
         <${Icon} name="refreshCw" class=${refreshing ? 'spin' : ''} />
       </button>
-      <button class="icon-btn" title="Open on GitHub" aria-label="Open on GitHub" onClick=${() => openExternal(pr.url)}>
+      <button class="icon-btn" title="Open on GitLab" aria-label="Open on GitLab" onClick=${() => openExternal(pr.url)}>
         <${Icon} name="externalLink" />
       </button>
     </div>
     <header class="header">
       <div class="pr-id">
         <${Icon} name=${icon.name} class=${`tone-${icon.tone}`} />
-        <span class="number">#${pr.number}</span>
+        <span class="number">!${pr.number}</span>
         <span class=${`badge ${icon.tone}`}>${stateOf(pr).label}</span>
         <${AskedHere} repo=${pr.repo} number=${pr.number} />
       </div>
@@ -487,7 +489,7 @@ function Header({ pr }: { pr: PullRequest }) {
         <span class="del">-${pr.deletions}</span>
       </div>
       <${LinkedItems} verb="Closes" items=${pr.closingIssues} />
-      <${StatusCard} key=${`${pr.repo}#${pr.number}`} pr=${pr} />
+      <${StatusCard} key=${`${pr.repo}!${pr.number}`} pr=${pr} />
     </header>`
 }
 
@@ -509,14 +511,14 @@ export function QuestionTag({ question }: { question: AgentQuestion }) {
   >`
 }
 
-/** The tag of the pull request or issue the screen is about, when a question names it. */
-export function AskedHere({ repo, number }: { repo: string; number: number }) {
+/** The tag of the merge request or issue the screen is about, when a question names it. */
+export function AskedHere({ repo, number, issue }: { repo: string; number: number; issue?: boolean }) {
   useAppState()
-  const question = askedKeys().get(`${repo}#${number}`.toLowerCase())
+  const question = askedKeys().get(`${repo}${issue ? '#' : '!'}${number}`.toLowerCase())
   return question ? html`<${QuestionTag} question=${question} />` : null
 }
 
-/** The other side of a PR and issue pair: the issues a PR closes, the PRs that close an issue. */
+/** The other side of a MR and issue pair: the issues a MR closes, the MRs that close an issue. */
 export function LinkedItems({ verb, items }: { verb: string; items: LinkedItem[] }) {
   if (items.length === 0) return null
   return html`<div class="linked">
@@ -525,12 +527,12 @@ export function LinkedItems({ verb, items }: { verb: string; items: LinkedItem[]
       (item) =>
         html`<button
           class="linked-item"
-          key=${`${item.repo}#${item.number}`}
+          key=${`${item.repo}${item.kind === 'issue' ? '#' : '!'}${item.number}`}
           title=${item.title}
           onClick=${() => (item.kind === 'issue' ? showIssue(item.repo, item.number) : showPullRequest(item.repo, item.number))}
         >
           <${Icon} name=${linkedIcon(item).name} size=${12} class=${`tone-${linkedIcon(item).tone}`} />
-          <span class="truncate">#${item.number} ${item.title}</span>
+          <span class="truncate">${item.kind === 'issue' ? '#' : '!'}${item.number} ${item.title}</span>
         </button>`
     )}
   </div>`
@@ -647,7 +649,7 @@ function ThreadView({ thread }: { thread: Thread }) {
                 ${thread.isResolved ? 'Unresolve' : 'Resolve'}
               </button>
               ${
-                view.kind === 'workspace'
+                view.kind === 'workspace' && thread.path !== 'Discussion'
                   ? html`<button class="btn ghost sm" onClick=${() => openFile(thread.path, thread.line)}>
                       Open file
                     </button>`
@@ -695,7 +697,7 @@ function CardHead({ actor, detail, children }: { actor: Actor; detail: string; c
   </div>`
 }
 
-/** What a PR and an issue share: an opening post and a timeline. */
+/** What a MR and an issue share: an opening post and a timeline. */
 type Subject = Pick<PullRequest, 'id' | 'author' | 'createdAt' | 'body' | 'reactions' | 'timeline'>
 
 /** A long description folds behind "Show more" so the timeline stays in reach. */
@@ -750,7 +752,7 @@ const EVENT_LOOK: Record<string, { icon: IconName; tone: Tone }> = {
   muted: { icon: 'dot', tone: 'neutral' }
 }
 
-/** On an issue, opening and closing read as issue states rather than pull request ones. */
+/** On an issue, opening and closing read as issue states rather than merge request ones. */
 const ISSUE_EVENT_LOOK: Record<string, { icon: IconName; tone: Tone }> = {
   open: { icon: 'circleDot', tone: 'success' },
   closed: { icon: 'circleCheck', tone: 'done' }
@@ -818,7 +820,7 @@ export function Entry({ entry, issue = false }: { entry: TimelineEntry; issue?: 
 }
 
 function Composer() {
-  const { busy } = useAppState()
+  const { busy, pr } = useAppState()
   const [text, setText] = useState('')
   const idle = busy === null
   const send = (label: string, action: Parameters<typeof act>[1]) => async () => {
@@ -843,14 +845,14 @@ function Composer() {
       <button
         class="btn outline"
         disabled=${!idle}
-        onClick=${send('Approving', { kind: 'review', event: 'approve', body: text })}
+        onClick=${send('Approving', { kind: 'review', headOid: pr?.headOid ?? null, event: 'approve', body: text })}
       >
         Approve
       </button>
       <button
         class="btn ghost danger-text"
         disabled=${!text.trim() || !idle}
-        onClick=${send('Requesting changes', { kind: 'review', event: 'request-changes', body: text })}
+        onClick=${send('Requesting changes', { kind: 'review', headOid: pr?.headOid ?? null, event: 'request-changes', body: text })}
       >
         Request changes
       </button>
@@ -914,11 +916,11 @@ function Thumbnail({ url, index, urls }: { url: string; index: number; urls: str
     aria-label=${`Image ${index + 1} of ${urls.length}`}
     onClick=${() => (failed ? openExternal(url) : openLightbox(urls, index))}
   >
-    ${data ? html`<img src=${data} alt="" />` : html`<span class="xxs muted">${failed ? 'Open on GitHub' : ''}</span>`}
+    ${data ? html`<img src=${data} alt="" />` : html`<span class="xxs muted">${failed ? 'Open on GitLab' : ''}</span>`}
   </button>`
 }
 
-/** The PR's images first: the reason to open this panel is often a screenshot. */
+/** The MR's images first: the reason to open this panel is often a screenshot. */
 export function ImageStrip({ pr }: { pr: Subject }) {
   const urls = useMemo(() => imageSources(bodiesOf(pr)), [pr])
   if (urls.length === 0) return null
@@ -967,7 +969,7 @@ function Checks({ pr }: { pr: PullRequest }) {
           html`<button
             class="list-row"
             disabled=${!item.url}
-            title=${item.url ? 'Open the logs on GitHub' : ''}
+            title=${item.url ? 'Open the logs on GitLab' : ''}
             onClick=${() => item.url && openExternal(item.url)}
           >
             <${Icon}
@@ -1068,7 +1070,7 @@ function FileRow({
           ? html`<p class="xs muted" style="margin:0;padding:4px 6px">Loading the diff...</p>`
           : patch === null
             ? html`<p class="xs muted" style="margin:0;padding:4px 6px">
-                No diff on GitHub: the file is binary or too large.
+                No diff on GitLab: the file is binary or too large.
               </p>`
             : html`<div style="padding:4px 0 8px"><${Diff} patch=${patch} /></div>`
         : null
@@ -1197,7 +1199,7 @@ function Tabs({ pr }: { pr: PullRequest }) {
     setState({ tab: value })
     if (value === 'files') void loadFiles()
   }
-  return html`<div class="tabs" role="group" aria-label="Pull request">
+  return html`<div class="tabs" role="group" aria-label="Merge request">
     ${tabs.map(
       ([value, label, count]) =>
         html`<button

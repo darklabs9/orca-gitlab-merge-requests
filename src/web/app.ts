@@ -17,7 +17,7 @@ import { PullRequestView } from './views/pull-request'
 
 /** How often a hidden panel looks again whether it is shown; it asks the worker nothing meanwhile. */
 const HIDDEN_RECHECK_MS = 2_000
-/** The list refreshes at GitHub search's pace, slower than a PR's state. */
+/** The list refreshes at GitLab search's pace, slower than a MR's state. */
 const LIST_REFRESH_MS = 60_000
 /** What the user comes back to, a worktree or the panel itself, is read again past this age. */
 const RETURN_MAX_AGE_MS = 15_000
@@ -41,7 +41,7 @@ function usePolling(): void {
       if (document.hidden) return schedule(HIDDEN_RECHECK_MS)
       const mine = ++generation
       const next = await check(force, maxAgeMs)
-      // the worker keeps every worktree's PR warm, at most every few minutes
+      // the worker keeps every worktree's MR warm, at most every few minutes
       void orca.plugin.request('pr.prefetch', {}).catch(() => undefined)
       // 0: the answer was for a worktree no longer focused, so ask again for the current one
       if (next === 0) {
@@ -69,7 +69,7 @@ function usePolling(): void {
             terminalIds: context.terminals.map((t) => t.id)
           }
         : null
-      // a switch reuses what the worker read moments ago: only Refresh and writes force GitHub
+      // a switch reuses what the worker read moments ago: only Refresh and writes force GitLab
       if (setWorkspace(next) || !seen) {
         seen = true
         void tick(false, RETURN_MAX_AGE_MS)
@@ -120,13 +120,13 @@ function Body() {
   if (view.kind === 'workspace' && !workspace) return html`<${ListView} reason="No workspace is focused" />`
   if (pr) return html`<${PullRequestView} pr=${pr} />`
   if (view.kind === 'workspace' && probe?.status === 'none') {
-    return html`<${ListView} reason=${probe.branch ? `No pull request for ${probe.branch}` : probe.reason} />`
+    return html`<${ListView} reason=${probe.branch ? `No merge request for ${probe.branch}` : probe.reason} />`
   }
   if (probeError)
-    return html`<p class="notice danger" style="margin-top:12px">Could not reach GitHub: ${probeError}</p>`
+    return html`<p class="notice danger" style="margin-top:12px">Could not reach GitLab: ${probeError}</p>`
   if (loadError)
-    return html`<p class="notice danger" style="margin-top:12px">Could not load the pull request: ${loadError}</p>`
-  return html`<p class="empty">Loading the pull request...</p>`
+    return html`<p class="notice danger" style="margin-top:12px">Could not load the merge request: ${loadError}</p>`
+  return html`<p class="empty">Loading the merge request...</p>`
 }
 
 export function App() {

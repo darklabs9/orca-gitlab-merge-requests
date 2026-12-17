@@ -54,11 +54,11 @@ export const CHECK_LOOK: Record<CheckStatus, { tone: Tone; label: string }> = {
 
 export const METHOD_LABEL: Record<MergeMethod, string> = {
   SQUASH: 'Squash and merge',
-  MERGE: 'Create a merge commit',
+  MERGE: 'Use project merge method',
   REBASE: 'Rebase and merge'
 }
 
-/** GitHub's reaction names, spelled out: written artifacts here carry no emoji. */
+/** GitLab's reaction names, spelled out: written artifacts here carry no emoji. */
 export const REACTION_LABEL: Record<string, string> = {
   THUMBS_UP: '+1',
   THUMBS_DOWN: '-1',
@@ -87,15 +87,19 @@ export function rowTone(item: InboxItem): Tone {
   return 'success'
 }
 
-/** A row for what an agent named: where it lives and how it stands, all GitHub was asked about it. */
+/** A row for what an agent named: where it lives and how it stands, all GitLab was asked about it. */
 export function describeLinked(item: LinkedItem): string {
   const state = item.kind === 'pr' ? stateOf(item).label.toLowerCase() : item.state === 'OPEN' ? 'open' : 'closed'
-  return `${item.repo.split('/')[1] ?? item.repo}#${item.number}, ${state}`
+  return `${item.repo.split('/').at(-1) ?? item.repo}${item.kind === 'issue' ? '#' : '!'}${item.number}, ${state}`
 }
 
 /** What decides the next move comes first: the row is narrow and its end gets cut. */
 export function describeRow(item: InboxItem, showRepo: boolean, now = Date.now()): string {
-  const parts = [showRepo ? `${item.repo.split('/')[1] ?? item.repo}#${item.number}` : `#${item.number}`]
+  const parts = [
+    showRepo
+      ? `${item.repo.split('/').at(-1) ?? item.repo}${item.kind === 'issue' ? '#' : '!'}${item.number}`
+      : `${item.kind === 'issue' ? '#' : '!'}${item.number}`
+  ]
   if (item.state === 'MERGED') parts.push('merged')
   if (item.state === 'CLOSED' && item.kind === 'pr') parts.push('closed')
   if (item.state === 'OPEN' && item.checks === 'failure') parts.push('checks failing')

@@ -1,111 +1,53 @@
-// The pull requests and issues an agent's conversation names, read from what its terminal shows when
+// The merge requests and issues an agent's conversation names, read from what its terminal shows when
 // a turn ends: the rendered screen, so a number typed key by key never reads as #1, #10, #107.
 // A chat has no screen: its conversation is read instead, as a bot's is.
 import type { LinkedItem, Mention } from '../protocol.ts'
 import { git, run } from './exec.ts'
-import { graphql } from './gh.ts'
-import { slugOf } from './inbox.ts'
+import { api, host, slugOf, pathOf, linked } from './gitlab.ts'
 import type { OrcaWorkspaces } from './workspace.ts'
 
-export type Ref = { repo: string; number: number }
-
-const NAME = '[A-Za-z0-9_.-]+'
-const URL_REF = new RegExp(`github\\.com/(${NAME}/${NAME})/(?:pull|issues)/(\\d+)`, 'g')
-const REPO_REF = new RegExp(`(?<![\\w/.-])(${NAME}/${NAME})#(\\d+)\\b`, 'g')
-/**
- * A bare #1072 belongs to the worktree's own repository. One digit is left out: "step #1" is
- * prose far more often than a reference, and `&#39;` or `abc#12` are not references either.
- */
-const BARE_REF = /(?<![\w&/#])#(\d{2,7})\b(?![-\w])/g
-/** A question is a few purposeful words: there "merge #7?" names a pull request, so one digit counts. */
-const BARE_REF_SHORT = /(?<![\w&/#])#(\d{1,7})\b(?![-\w])/g
-
-const keyOf = (ref: Ref) => `${ref.repo.toLowerCase()}#${ref.number}`
-
-/** Every reference in reading order, URLs and owner/repo#N first claimed so their #N is not read twice. */
-export function extractMentions(text: string, repo: string | null, oneDigit = false): Ref[] {
-  const found: { at: number; ref: Ref }[] = []
-  const taken: [number, number][] = []
-  const claim = (match: RegExpMatchArray, ref: Ref) => {
-    const at = match.index ?? 0
-    taken.push([at, at + match[0].length])
-    found.push({ at, ref })
+export type Ref = Pick<LinkedItem, 'kind' | 'repo' | 'number'>
+const keyOf = (r: Ref) => r.repo.toLowerCase() + (r.kind === 'issue' ? '#' : '!') + r.number
+export function extractMentions(
+  text: string,
+  repo: string | null,
+  oneDigit = false,
+  server = 'gitlab.example.com'
+): Ref[] {
+  const seen = new Map<string, Ref>()
+  const pattern =
+    /https?:\/\/([^\s/]+)\/([\w.-]+(?:\/[\w.-]+)*)\/-\/(merge_requests|issues)\/(\d+)|(?<![\w&/#!.-])(?:([\w.-]+(?:\/[\w.-]+)*))?([#!])(\d{1,9})\b(?![-\w])/g
+  for (const m of text.matchAll(pattern)) {
+    if (m[5] && !m[5].includes('/')) continue
+    if (m[1] && m[1].toLowerCase() !== server) continue
+    const name = m[2] ?? m[5] ?? repo
+    const number = Number(m[4] ?? m[7])
+    if (!name || !number || (!oneDigit && !m[5] && m[6] === '#' && number < 10)) continue
+    const ref: Ref = { repo: name, number, kind: m[3] === 'merge_requests' || m[6] === '!' ? 'pr' : 'issue' }
+    seen.set(keyOf(ref), ref)
   }
-  for (const match of text.matchAll(URL_REF)) claim(match, { repo: match[1]!, number: Number(match[2]) })
-  for (const match of text.matchAll(REPO_REF)) {
-    const at = match.index ?? 0
-    if (!taken.some(([start, end]) => at >= start && at < end))
-      claim(match, { repo: match[1]!, number: Number(match[2]) })
-  }
-  if (repo) {
-    for (const match of text.matchAll(oneDigit ? BARE_REF_SHORT : BARE_REF)) {
-      const at = match.index ?? 0
-      if (!taken.some(([start, end]) => at >= start && at < end)) {
-        found.push({ at, ref: { repo, number: Number(match[1]) } })
+  return [...seen.values()]
+}
+async function resolveAll(refs: Ref[]) {
+  const result: (LinkedItem | null)[] = refs.map(() => null)
+  let index = 0
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      while (index < refs.length) {
+        const i = index++,
+          ref = refs[i]!
+        try {
+          result[i] = linked(await api(pathOf(ref.repo, ref.number, ref.kind)), ref.kind)
+        } catch {}
       }
-    }
-  }
-  const seen = new Set<string>()
-  return found
-    .sort((a, b) => a.at - b.at)
-    .map((entry) => entry.ref)
-    .filter((ref) => ref.number > 0 && !seen.has(keyOf(ref)) && seen.add(keyOf(ref)))
-}
-
-const ITEM_FIELDS = `__typename
-  ... on Issue { number title state stateReason repository { nameWithOwner } }
-  ... on PullRequest { number title state isDraft repository { nameWithOwner } }`
-
-// GraphQL payloads are mapped field by field below
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Raw = any
-
-function itemOf(raw: Raw): LinkedItem | null {
-  if (!raw?.repository) return null
-  return {
-    kind: raw.__typename === 'PullRequest' ? 'pr' : 'issue',
-    repo: raw.repository.nameWithOwner,
-    number: raw.number,
-    title: raw.title,
-    state: raw.state,
-    isDraft: raw.isDraft ?? false,
-    stateReason: raw.stateReason ?? null
-  }
-}
-
-/** One query for every new reference; a number that does not exist fails it, so each is then asked alone. */
-async function resolveAll(refs: Ref[]): Promise<(LinkedItem | null)[]> {
-  const ask = (batch: Ref[]) => {
-    const variables: Record<string, string | number> = {}
-    const declarations: string[] = []
-    const fields = batch.map((ref, i) => {
-      const [owner, name] = ref.repo.split('/') as [string, string]
-      Object.assign(variables, { [`o${i}`]: owner, [`r${i}`]: name, [`n${i}`]: ref.number })
-      declarations.push(`$o${i}: String!, $r${i}: String!, $n${i}: Int!`)
-      return `m${i}: repository(owner: $o${i}, name: $r${i}) { issueOrPullRequest(number: $n${i}) { ${ITEM_FIELDS} } }`
     })
-    return graphql<Record<string, Raw>>(`query (${declarations.join(', ')}) { ${fields.join('\n')} }`, variables).then(
-      (data) => batch.map((_, i) => itemOf(data[`m${i}`]?.issueOrPullRequest))
-    )
-  }
-  try {
-    return await ask(refs)
-  } catch {
-    return Promise.all(
-      refs.map((ref) =>
-        ask([ref]).then(
-          (items) => items[0] ?? null,
-          () => null
-        )
-      )
-    )
-  }
+  )
+  return result
 }
-
 /** A reference that resolved to nothing is asked again after this long: it may be opened since. */
 const MISSING_MS = 10 * 60_000
 
-/** What GitHub says each reference is, asked once and shared by what agents name and what they ask. */
+/** What GitLab says each reference is, asked once and shared by what agents name and what they ask. */
 export function referenceBook() {
   const items = new Map<string, { item: LinkedItem | null; at: number }>()
   const repos = new Map<string, string | null>()
@@ -113,13 +55,13 @@ export function referenceBook() {
   async function repoOf(dir: string): Promise<string | null> {
     if (!repos.has(dir)) {
       const remote = await git(dir, 'remote', 'get-url', 'origin')
-      const slug = remote ? slugOf(remote) : null
+      const slug = remote ? slugOf(remote, await host()) : null
       repos.set(dir, slug)
     }
     return repos.get(dir) ?? null
   }
 
-  /** Asks GitHub only for the references not seen before. */
+  /** Asks GitLab only for the references not seen before. */
   async function learn(refs: Ref[]): Promise<void> {
     const now = Date.now()
     const unknown = refs.filter((ref) => {
@@ -133,13 +75,13 @@ export function referenceBook() {
 
   const itemAt = (key: string): LinkedItem | null => items.get(key)?.item ?? null
 
-  /** The references that exist on GitHub, in the order given. */
+  /** The references that exist on GitLab, in the order given. */
   async function resolve(refs: Ref[]): Promise<LinkedItem[]> {
     await learn(refs)
     return refs.flatMap((ref) => itemAt(keyOf(ref)) ?? [])
   }
 
-  return { repoOf, learn, itemAt, resolve }
+  return { repoOf, learn, itemAt, resolve, host }
 }
 
 export type ReferenceBook = ReturnType<typeof referenceBook>
@@ -183,7 +125,8 @@ export function mentionStore(book: ReferenceBook, orca: OrcaWorkspaces) {
       ...rows.map((row) => orca.screenOf(row.handle).catch(() => '')),
       ...chats.map((session) => chatOf(session).catch(() => ''))
     ])
-    const refs = texts.flatMap((text) => extractMentions(text, repo))
+    const server = await host()
+    const refs = texts.flatMap((text) => extractMentions(text, repo, false, server)).slice(-60)
     await book.learn(refs)
 
     const now = Date.now()

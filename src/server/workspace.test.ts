@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { assert, hostError, test } from 'orca/testing'
 import { agentTerminal, chatSessions, insideWorktree, orcaWorkspaces, samePath } from './workspace.ts'
 
-test('a PR file opens only inside its worktree', () => {
+test('a MR file opens only inside its worktree', () => {
   assert.equal(insideWorktree('/repo', 'src/app.ts'), 'src/app.ts')
   assert.equal(insideWorktree('/repo', 'src/./lib/app.ts'), 'src/lib/app.ts')
   assert.equal(insideWorktree('/repo', 'src/lib/../app.ts'), null)
@@ -19,7 +19,7 @@ test('a PR file opens only inside its worktree', () => {
   assert.equal(insideWorktree('/repo', '..notes.md'), '..notes.md')
 })
 
-test('the agent of a worktree is the one asking about the pull request, then its first agent', () => {
+test('the agent of a worktree is the one asking about the merge request, then its first agent', () => {
   const rows = [
     { handle: 'term_shell', agentIdentity: null },
     { handle: 'term_a', agentIdentity: 'claude' },
@@ -198,12 +198,12 @@ test('a terminal just opened is focused once it mounts, and a lost focus race sa
   })
   const orca = orcaWorkspaces(host, noWait)
   const bare = { id: 'wt-main', path: '/work/repo', branch: 'main', displayName: 'main', repoId: 'p1' }
-  assert.deepEqual(await orca.revealWorktree(bare, 'PR #1'), { opened: true })
+  assert.deepEqual(await orca.revealWorktree(bare, 'MR #1'), { opened: true })
   assert.equal(calls.filter((call) => call.method === 'terminal.focus').length, 3)
 
   const lost = workspaceHost({ 'terminal.focus': () => ({ focused: false }) })
   const tree = { id: 'wt-a', path: '/work/a', branch: 'feat/a', displayName: 'Feature', repoId: null }
-  assert.deepEqual(await orcaWorkspaces(lost.host, noWait).revealWorktree(tree, 'PR #1'), { opened: false })
+  assert.deepEqual(await orcaWorkspaces(lost.host, noWait).revealWorktree(tree, 'MR #1'), { opened: false })
 })
 
 test('a closed terminal is reported at once, without waiting for it to mount', async () => {

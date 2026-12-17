@@ -1,39 +1,67 @@
-// Orca's own sidebar views, measured on its native Checks panel: the sidebar surface (`--card`,
-// #171717) rather than the window background, 12 px text with 11 and 10 px metadata, circled
-// status icons, uppercase section labels with count pills, segmented tabs on a darker track, and
-// bordered cards for comments. Fallbacks only show before Orca's tokens arrive.
+// GitHub Primer primitives 11.10.1, dark and light. Keep upstream Orca panel geometry.
 export const STYLES = `
 :root {
-  --surface: var(--orca-card, #171717);
-  --track: var(--orca-background, #0a0a0a);
-  --fg: var(--orca-card-foreground, var(--orca-foreground, #f0f0f0));
-  --muted-fg: var(--orca-muted-foreground, #acacac);
-  --muted: var(--orca-muted, #262626);
-  --hover: var(--orca-accent, #404040);
-  --border: var(--orca-border, #ffffff12);
-  --input: var(--orca-input, #ffffff26);
-  --primary: var(--orca-primary, #e5e5e5);
-  --primary-fg: var(--orca-primary-foreground, #171717);
-  --destructive: var(--orca-destructive, #ff6568);
-  --ring: var(--orca-ring, #a1a1a1);
-  --radius: 6px;
-  --success: #22c55e;
-  --success-text: #4ade80;
-  --merge: #16a34a;
-  --merge-hover: #15803d;
-  --warning: #eab308;
-  --merged: #a78bfa;
-  --asked: var(--warning);
-  color-scheme: dark;
+ --rest:0 1px 1px #01040999,0 1px 3px #01040999;
+ --inset:inset 0 1px 0 #0104093d;
+ --floating:0 0 0 1px #3d444d,0 6px 12px -3px #01040966,0 6px 18px #01040966;
+ --merge-active:#2e9a40;
+ --underline:#f78166;
+ --surface:#0d1117;
+ --track:#010409;
+ --subtle:#151b23;
+ --fg:#f0f6fc;
+ --muted-fg:#9198a1;
+ --muted:#212830;
+ --hover:#262c36;
+ --border:#3d444db3;
+ --input:#3d444d;
+ --primary:var(--merge);
+ --primary-fg:#fff;
+ --destructive:#f85149;
+ --ring:#4493f8;
+ --radius:6px;
+ --success:#3fb950;
+ --success-text:var(--success);
+ --merge:#238636;
+ --merge-hover:#29903b;
+ --warning:#d29922;
+ --merged:#ab7df8;
+ --asked:var(--warning);
+ --accent-soft:#388bfd1a;
+ --diff-add:#2ea04326;
+ --diff-add-gutter:#3fb9504d;
+ --diff-del:#f851491a;
+ --diff-del-gutter:#f851494d;
+ color-scheme:dark;
 }
-:root.light {
-  --success: #16a34a;
-  --success-text: #147638;
-  --warning: #ca8a04;
-  --merged: #7c3aed;
-  /* the bar and icons of a question are thin marks: on a light ground they need more than the fill's amber */
-  --asked: #a16207;
-  color-scheme: light;
+:root.light{
+ --rest:0 1px 1px #1f23280a,0 1px 2px #1f232808;
+ --inset:inset 0 1px 0 #1f23280a;
+ --floating:0 0 0 1px #d1d9e040,0 6px 12px -3px #25292e0a,0 6px 18px #25292e1f;
+ --merge-active:#197935;
+ --underline:#fd8c73;
+ --surface:#ffffff;
+ --track:#f6f8fa;
+ --subtle:#f6f8fa;
+ --fg:#1f2328;
+ --muted-fg:#59636e;
+ --muted:#eaeef2;
+ --hover:#e6eaef;
+ --border:#d1d9e0b3;
+ --input:#d1d9e0;
+ --destructive:#d1242f;
+ --ring:#0969da;
+ --success:#1a7f37;
+ --merge:#1f883d;
+ --merge-hover:#1c8139;
+ --warning:#9a6700;
+ --merged:#8250df;
+ --accent-soft:#ddf4ff;
+ --diff-add:#dafbe1;
+ --diff-add-gutter:#aceebb;
+ --diff-del:#ffebe9;
+ --diff-del-gutter:#ffcecb;
+ color-scheme:light;
 }
 * { box-sizing: border-box; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -95,10 +123,10 @@ main { padding: 0 10px 16px; }
   border-radius: 4px; border: 1px solid transparent; background: transparent; font-size: 11px; font-weight: 500;
   white-space: nowrap; cursor: pointer;
 }
-button:focus-visible, a:focus-visible { outline: 1px solid var(--ring); outline-offset: 1px; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .btn:disabled, .icon-btn:disabled { opacity: .5; cursor: default; }
 .btn.primary { background: var(--primary); color: var(--primary-fg); }
-.btn.primary:hover:not(:disabled) { opacity: .9; }
+.btn.primary:hover:not(:disabled) { opacity: 1; }
 .btn.outline { border-color: var(--input); }
 .btn.outline:hover:not(:disabled), .btn.ghost:hover:not(:disabled) { background: var(--muted); }
 .btn.merge { background: var(--merge); color: #fff; }
@@ -118,7 +146,7 @@ select, textarea {
 }
 select { height: 24px; padding: 0 6px; font-size: 11px; }
 textarea { resize: vertical; min-height: 56px; }
-textarea:focus, select:focus { outline: none; border-color: var(--ring); }
+textarea:focus, select:focus { outline: 1px solid var(--ring); border-color: var(--ring); }
 
 /* header */
 .topbar { position: sticky; top: 0; z-index: 2; background: var(--surface); display: flex; align-items: center; gap: 2px; margin: 0 -4px; padding: 6px 0; }
@@ -147,7 +175,7 @@ h1 { font-size: 13px; font-weight: 600; line-height: 1.45; margin: 0; overflow-w
 
 /* status card: its head is the bar Orca puts over a check group */
 .status { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-.status-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 8px; min-height: 32px; background: color-mix(in srgb, var(--muted) 55%, transparent); }
+.status-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 8px; min-height: 32px; background: var(--subtle); }
 .status-head .summary { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; font-size: 11px; font-weight: 500; }
 .status-head .summary:disabled { cursor: default; }
 .status-body { border-top: 1px solid var(--border); padding: 2px 0; }
@@ -223,8 +251,6 @@ h1 { font-size: 13px; font-weight: 600; line-height: 1.45; margin: 0; overflow-w
 
 /* diffs */
 .diff {
-  --diff-add: color-mix(in srgb, var(--success) 10%, var(--track)); --diff-add-gutter: color-mix(in srgb, var(--success) 22%, var(--track));
-  --diff-del: color-mix(in srgb, var(--destructive) 10%, var(--track)); --diff-del-gutter: color-mix(in srgb, var(--destructive) 22%, var(--track));
   overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--track);
 }
 .diff table { border-collapse: collapse; min-width: 100%; font-family: "SF Mono", SFMono-Regular, ui-monospace, Menlo, monospace; font-size: 10.5px; line-height: 1.7; }
@@ -241,7 +267,7 @@ h1 { font-size: 13px; font-weight: 600; line-height: 1.45; margin: 0; overflow-w
 .diff tr.del .num { background: var(--diff-del-gutter); color: var(--muted-fg); }
 .diff tr.del .marker { background: var(--diff-del); color: var(--destructive); }
 .diff tr.note .code { color: var(--muted-fg); font-style: italic; }
-.diff tr.hunk td { padding: 3px 8px; color: var(--muted-fg); background: color-mix(in srgb, var(--muted-fg) 8%, var(--track)); }
+.diff tr.hunk td { padding: 3px 8px; color: var(--muted-fg); background: var(--accent-soft); }
 .diff tr.hunk:not(:first-child) td { border-top: 1px solid var(--border); }
 .list-row.tree-row { min-height: 26px; padding-top: 2px; padding-bottom: 2px; }
 .list-row.tree-row > .icon { flex: none; }
@@ -260,7 +286,7 @@ h1 { font-size: 13px; font-weight: 600; line-height: 1.45; margin: 0; overflow-w
 .markdown-body h4, .markdown-body h5, .markdown-body h6 { font-size: 11px; font-weight: 600; margin: 10px 0 4px; color: var(--muted-fg); }
 .markdown-body ul, .markdown-body ol { padding-left: 18px; }
 .markdown-body li + li { margin-top: 2px; }
-.markdown-body a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--muted-fg); text-underline-offset: 2px; }
+.markdown-body a { color: var(--ring); text-decoration: underline; text-decoration-color: var(--muted-fg); text-underline-offset: 2px; }
 .markdown-body code { font-size: 11px; background: var(--muted); border-radius: 3px; padding: 1px 4px; }
 .markdown-body pre { background: var(--track); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; overflow-x: auto; font-size: 11px; }
 .markdown-body pre code { background: none; padding: 0; }
@@ -307,4 +333,29 @@ h1 { font-size: 13px; font-weight: 600; line-height: 1.45; margin: 0; overflow-w
 .lightbox-stage img.pending { position: absolute; visibility: hidden; }
 .lightbox-stage.zoomed img { cursor: grab; }
 .lightbox-stage.dragging, .lightbox-stage.dragging img { cursor: grabbing; }
+
+.ref { background: var(--accent-soft); color: var(--ring); }
+.card-head { background: var(--subtle); border-radius: 5px 5px 0 0; }
+.diff tr.add .num, .diff tr.del .num { color: var(--fg); }
+.btn.primary:hover:not(:disabled) { background: var(--merge-hover); }
+
+/* Primer elevation and interaction states never move the review controls. */
+.card, .status, .btn.outline, .thumb { box-shadow: var(--rest); }
+textarea, .tabs, .diff { box-shadow: var(--inset); }
+.drawer { box-shadow: var(--floating); }
+.btn.outline, select { background: var(--muted); border-color: var(--input); }
+.btn.outline:hover:not(:disabled), select:hover, .tab:not(.active):hover { background: var(--hover); }
+.btn.merge, .btn.primary { border-color: #1f232826; box-shadow: inset 0 1px 0 #ffffff14, var(--rest); }
+.btn.merge:active:not(:disabled), .btn.primary:active:not(:disabled) { background: var(--merge-active); box-shadow: var(--inset); }
+.tab.active { box-shadow: inset 0 -2px var(--underline); }
+.tabs .tab:focus-visible { outline-offset: -2px; }
+.list-row.current { box-shadow: inset 3px 0 var(--ring); }
+.card:focus-within, .thread:focus-within { border-color: var(--ring); }
+.status-head .summary:not(:disabled):hover { color: var(--ring); }
+.btn.danger-text:hover:not(:disabled) { background: var(--diff-del); }
+@media (prefers-reduced-motion: no-preference) {
+  button, select, textarea, .card, .thread {
+    transition: background-color 100ms ease-out, border-color 100ms ease-out, color 100ms ease-out, box-shadow 100ms ease-out;
+  }
+}
 `

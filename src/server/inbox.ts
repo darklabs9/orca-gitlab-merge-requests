@@ -1,86 +1,61 @@
 import type { Inbox, InboxItem, InboxSection, ListKind, PullState, RepoPulls } from '../protocol.ts'
 import { git, run } from './exec.ts'
-import { graphql } from './gh.ts'
+import { graphql, host, slugOf, linked, listPage, viewer, project, api, pathOf, type Raw } from './gitlab.ts'
 import type { OrcaWorkspaces, Project, WorktreeRow } from './workspace.ts'
 
-const PR_FIELDS = `number title url state isDraft updatedAt repository { nameWithOwner } author { login } headRefName
-  headRepository { nameWithOwner } comments { totalCount } reviewDecision
-  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`
-const ISSUE_FIELDS = `number title url state stateReason updatedAt repository { nameWithOwner } author { login } comments { totalCount }`
-
-const SEARCHES = {
-  review: 'is:open is:pr review-requested:@me archived:false sort:updated-desc',
-  mine: 'is:open is:pr author:@me archived:false sort:updated-desc',
-  issues: 'is:open is:issue involves:@me archived:false sort:updated-desc'
-} as const
-const PER_SECTION = 20
-
-/** One search per query: GitHub runs a query's searches one after another, separate queries side by side. */
-const searchQuery = (fields: string, count: number) =>
-  `query ($q: String!) { search(query: $q, type: ISSUE, first: ${count}) { issueCount nodes { ${fields} } } }`
-const PR_SEARCH = searchQuery(`... on PullRequest { ${PR_FIELDS} }`, PER_SECTION)
-const ISSUE_SEARCH = searchQuery(`... on Issue { ${ISSUE_FIELDS} }`, PER_SECTION)
-const search = (query: string, q: string) => graphql<{ search: RawSearch }>(query, { q }).then((data) => data.search)
-
-type RawItem = {
-  number: number
-  title: string
-  url: string
-  state: string
-  stateReason?: string | null
-  isDraft?: boolean
-  updatedAt: string
-  repository: { nameWithOwner: string }
-  author: { login: string } | null
-  headRefName?: string
-  headRepository?: { nameWithOwner: string } | null
-  comments: { totalCount: number }
-  reviewDecision?: string | null
-  commits?: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] }
+// REST list results omit CI. One GraphQL request per project supplies all visible rows.
+async function statusRows(rows: Raw[], kind: ListKind, byRepo: Map<string, Repo>) {
+  const items = rows.map((r) => itemOf(r, kind, byRepo))
+  if (kind === 'issue') return items
+  const projects = [...new Set(items.map((i) => i.repo))]
+  let index = 0
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      while (index < projects.length) {
+        const repo = projects[index++]
+        const group = items.filter((i) => i.repo === repo)
+        const query =
+          'query($repo:ID!,$iids:[String!]){project(fullPath:$repo){mergeRequests(iids:$iids){nodes{iid headPipeline{status} approved}}}}'
+        const data = await graphql(query, { repo, iids: group.map((i) => String(i.number)) }).catch(() => null)
+        for (const mr of data?.project?.mergeRequests.nodes ?? []) {
+          const item = group.find((i) => i.number === Number(mr.iid))
+          if (!item) continue
+          const status = mr.headPipeline?.status
+          item.checks =
+            status === 'SUCCESS'
+              ? 'success'
+              : status === 'FAILED'
+                ? 'failure'
+                : ['RUNNING', 'PENDING', 'PREPARING', 'CREATED', 'WAITING_FOR_RESOURCE'].includes(status)
+                  ? 'pending'
+                  : 'none'
+          if (mr.approved && !item.reviewDecision) item.reviewDecision = 'APPROVED'
+        }
+      }
+    })
+  )
+  return items
 }
-type RawSearch = { issueCount: number; nodes: RawItem[] }
+function itemOf(r: Raw, kind: ListKind, byRepo: Map<string, Repo>): InboxItem {
+  const base = linked(r, kind)
 
-function checksOf(raw: RawItem): InboxItem['checks'] {
-  const state = raw.commits?.nodes[0]?.commit.statusCheckRollup?.state
-  if (!state) return 'none'
-  if (state === 'SUCCESS') return 'success'
-  if (state === 'PENDING' || state === 'EXPECTED') return 'pending'
-  return 'failure'
-}
-
-function itemOf(raw: RawItem, kind: InboxItem['kind'], byRepo: Map<string, unknown>): InboxItem {
   return {
-    kind,
-    repo: raw.repository.nameWithOwner,
-    number: raw.number,
-    title: raw.title,
-    url: raw.url,
-    author: raw.author?.login ?? 'ghost',
-    updatedAt: raw.updatedAt,
-    state: raw.state === 'MERGED' ? 'MERGED' : raw.state === 'OPEN' ? 'OPEN' : 'CLOSED',
-    stateReason: raw.stateReason ?? null,
-    comments: raw.comments.totalCount,
-    isDraft: raw.isDraft ?? false,
-    headRefName: raw.headRefName ?? null,
-    sameRepo: raw.headRepository?.nameWithOwner === raw.repository.nameWithOwner,
-    checks: kind === 'pr' ? checksOf(raw) : 'none',
-    reviewDecision: raw.reviewDecision ?? null,
-    inOrca: byRepo.has(raw.repository.nameWithOwner.toLowerCase())
+    ...base,
+    url: r.web_url,
+    author: r.author.username,
+    updatedAt: r.updated_at,
+    comments: r.user_notes_count,
+    isDraft: !!r.draft,
+    headRefName: r.source_branch ?? null,
+    sameRepo: kind === 'pr' && r.source_project_id === r.target_project_id,
+    checks: 'none',
+    reviewDecision: r.detailed_merge_status === 'requested_changes' ? 'CHANGES_REQUESTED' : null,
+    inOrca: byRepo.has(base.repo.toLowerCase())
   }
 }
-
-const PULLS_PER_PAGE = 30
-
-/** The list, then both counts as GitHub's Open and Closed tabs show them. */
-const LIST_SEARCH = searchQuery(`... on PullRequest { ${PR_FIELDS} } ... on Issue { ${ISSUE_FIELDS} }`, PULLS_PER_PAGE)
-const COUNT_SEARCH = searchQuery('__typename', 0)
-
-export const slugOf = (remote: string) =>
-  /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/i.exec(remote.trim())?.[1]?.toLowerCase() ?? null
-
 type Repo = Project
 
-/** Orca repos by the GitHub repository their origin points at; remotes rarely change, so this is cached. */
+/** Orca repos by the GitLab repository their origin points at; remotes rarely change, so this is cached. */
 function repoIndex(orca: OrcaWorkspaces) {
   let cached: { at: number; byRepo: Map<string, Repo> } | null = null
   return async function byRepo(): Promise<Map<string, Repo>> {
@@ -91,7 +66,7 @@ function repoIndex(orca: OrcaWorkspaces) {
         .filter((repo) => repo.kind === 'git')
         .map(async (repo) => {
           const remote = await git(repo.path, 'remote', 'get-url', 'origin')
-          const slug = remote ? slugOf(remote) : null
+          const slug = remote ? slugOf(remote, await host()) : null
           if (slug && !map.has(slug)) map.set(slug, repo)
         })
     )
@@ -100,7 +75,7 @@ function repoIndex(orca: OrcaWorkspaces) {
   }
 }
 
-/** No host method creates a worktree on a given branch tied to a pull request, so the CLI does. */
+/** No host method creates a worktree on a given branch tied to a merge request, so the CLI does. */
 async function orcaCli(args: string[]): Promise<void> {
   await run('orca', [...args, '--json'], { timeoutMs: 120_000 })
 }
@@ -108,7 +83,7 @@ async function orcaCli(args: string[]): Promise<void> {
 export function inbox(orca: OrcaWorkspaces) {
   const repos = repoIndex(orca)
 
-  /** GitHub search takes seconds: the last answer is served at once and refreshed behind it. */
+  /** GitLab search takes seconds: the last answer is served at once and refreshed behind it. */
   const FRESH_MS = 30_000
   let last: { at: number; inbox: Inbox } | null = null
   let inflight: Promise<Inbox> | null = null
@@ -131,48 +106,50 @@ export function inbox(orca: OrcaWorkspaces) {
   }
 
   async function fetchInbox(): Promise<Inbox> {
-    const [viewer, review, mine, issues, byRepo] = await Promise.all([
-      graphql<{ viewer: { login: string } }>('query { viewer { login } }', {}),
-      search(PR_SEARCH, SEARCHES.review),
-      search(PR_SEARCH, SEARCHES.mine),
-      search(ISSUE_SEARCH, SEARCHES.issues),
-      repos().catch(() => new Map<string, Repo>())
-    ])
-    const section = (found: RawSearch, kind: InboxItem['kind'], query: string): InboxSection => ({
-      total: found.issueCount,
-      viewAllUrl: `https://github.com/${kind === 'pr' ? 'pulls' : 'issues'}?q=${encodeURIComponent(query.replace(/ sort:\S+/, ''))}`,
-      items: found.nodes.filter((raw) => raw?.repository).map((raw) => itemOf(raw, kind, byRepo))
-    })
-    return {
-      login: viewer.viewer.login,
-      review: section(review, 'pr', SEARCHES.review),
-      mine: section(mine, 'pr', SEARCHES.mine),
-      issues: section(issues, 'issue', SEARCHES.issues)
+    const [user, server, byRepo] = await Promise.all([viewer(), host(), repos().catch(() => new Map<string, Repo>())])
+    async function section(kind: ListKind, filter: string): Promise<InboxSection> {
+      const query =
+        (kind === 'pr' ? 'merge_requests' : 'issues') + '?state=opened&order_by=updated_at&scope=all&' + filter
+      const { rows, total } = await listPage(query, 50)
+      return { total, items: await statusRows(rows, kind, byRepo), viewAllUrl: `https://${server}/dashboard/${query}` }
     }
+    const [review, mine, issues] = await Promise.all([
+      section('pr', 'reviewer_id=' + user.id),
+      section('pr', 'author_id=' + user.id),
+      section('issue', 'assignee_id=' + user.id)
+    ])
+    return { login: user.username, review, mine, issues }
   }
-
   async function list(repo: string, state: PullState, kind: ListKind): Promise<RepoPulls> {
-    const base = `repo:${repo} is:${kind}`
-    const listed = `${base} is:${state} sort:updated-desc`
-    const [items, open, closed, byRepo] = await Promise.all([
-      search(LIST_SEARCH, listed),
-      search(COUNT_SEARCH, `${base} is:open`),
-      search(COUNT_SEARCH, `${base} is:closed`),
+    const resource = kind === 'pr' ? 'merge_requests' : 'issues'
+    const get = (filter: string) =>
+      listPage(
+        project(repo) + '/' + resource + '?scope=all&order_by=updated_at&state=' + filter,
+        (filter === 'opened') === (state === 'open') ? 50 : 1
+      )
+    const [open, closed, merged, server, byRepo] = await Promise.all([
+      get('opened'),
+      get('closed'),
+      kind === 'pr' ? get('merged') : { rows: [], total: 0 },
+      host(),
       repos().catch(() => new Map<string, Repo>())
     ])
+    const rows =
+      state === 'open'
+        ? open.rows
+        : [...closed.rows, ...merged.rows].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 50)
     return {
-      open: open.issueCount,
-      closed: closed.issueCount,
-      items: items.nodes.filter((raw) => raw?.repository).map((raw) => itemOf(raw, kind, byRepo)),
-      viewAllUrl: `https://github.com/${repo}/${kind === 'pr' ? 'pulls' : 'issues'}?q=${encodeURIComponent(listed.replace(/ sort:\S+/, '').replace(`repo:${repo} `, ''))}`
+      open: open.total,
+      closed: closed.total + merged.total,
+      items: await statusRows(rows, kind, byRepo),
+      viewAllUrl: `https://${server}/${repo}/-/${resource}?state=${state === 'open' ? 'opened' : kind === 'pr' ? 'all' : 'closed'}`
     }
   }
-
-  /** The worktree on a PR's head branch, among those of a repository Orca knows. */
+  /** The worktree on a MR's head branch, among those of a repository Orca knows. */
   async function worktreeOn(repo: Repo, headRefName: string): Promise<WorktreeRow | null> {
     for (const tree of (await orca.worktrees()).filter((t) => t.repoId === repo.id)) {
       const branch = tree.branch.replace(/^refs\/heads\//, '')
-      // a local name that differs still tracks the PR's head through its upstream
+      // a local name that differs still tracks the MR's head through its upstream
       const tracked = branch
         ? (await git(tree.path, 'config', '--get', `branch.${branch}.merge`))?.replace(/^refs\/heads\//, '')
         : null
@@ -181,45 +158,37 @@ export function inbox(orca: OrcaWorkspaces) {
     return null
   }
 
-  /** The folder of the worktree on a PR's branch, when Orca has one. */
+  /** The folder of the worktree on a MR's branch, when Orca has one. */
   async function worktreeOf(repoSlug: string, headRefName: string): Promise<string | null> {
     const repo = (await repos()).get(repoSlug.toLowerCase())
     return repo ? ((await worktreeOn(repo, headRefName))?.path ?? null) : null
   }
 
-  /** The branch to check out, as GitHub names it: the panel's word is not enough to run git with. */
+  /** The branch to check out, as GitLab names it: the panel's word is not enough to run git with. */
   async function headOf(repoSlug: string, number: number): Promise<string> {
-    const [owner, name] = repoSlug.split('/') as [string, string]
-    const data = await graphql<{
-      repository: { pullRequest: { headRefName: string; isCrossRepository: boolean } | null } | null
-    }>(
-      'query ($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) { pullRequest(number: $n) { headRefName isCrossRepository } } }',
-      { o: owner, r: name, n: number }
-    )
-    const pr = data.repository?.pullRequest
-    if (!pr) throw new Error(`#${number} is not a pull request of ${repoSlug}.`)
+    const pr = await api(pathOf(repoSlug, number))
     // a fork's branch is not on origin: a branch of the same name there would be other code
-    if (pr.isCrossRepository) {
-      throw new Error(`#${number} comes from a fork. Check it out with gh pr checkout ${number} -R ${repoSlug}.`)
+    if (pr.source_project_id !== pr.target_project_id) {
+      throw new Error(`!${number} comes from a fork. Check it out with glab mr checkout ${number} -R ${repoSlug}.`)
     }
-    if (pr.headRefName.startsWith('-')) throw new Error(`#${number} has a branch name git would read as an option.`)
-    return pr.headRefName
+    if (pr.source_branch.startsWith('-')) throw new Error(`!${number} has a branch name git would read as an option.`)
+    return pr.source_branch
   }
 
-  /** The worktree already on the PR's branch, else a new worktree that checks the head branch out. */
+  /** The worktree already on the MR's branch, else a new worktree that checks the head branch out. */
   async function open(repoSlug: string, number: number): Promise<{ message: string }> {
     const repo = (await repos()).get(repoSlug.toLowerCase())
     if (!repo) throw new Error(`${repoSlug} is not a repository in Orca on this machine.`)
 
-    // a fork's branch can share a name with a local one, so even finding a worktree waits for GitHub
+    // a fork's branch can share a name with a local one, so even finding a worktree waits for GitLab
     const head = await headOf(repoSlug, number)
     const tree = await worktreeOn(repo, head)
     if (tree) {
-      await orca.revealWorktree(tree, `PR #${number}`)
+      await orca.revealWorktree(tree, `MR !${number}`)
       return { message: `Opened ${tree.displayName}` }
     }
 
-    // forced like origin's own refspec: a rebased pull request moves its branch backwards
+    // forced like origin's own refspec: a rebased merge request moves its branch backwards
     await run('git', ['-C', repo.path, 'fetch', 'origin', `+refs/heads/${head}:refs/remotes/origin/${head}`], {
       timeoutMs: 60_000
     })
@@ -234,11 +203,9 @@ export function inbox(orca: OrcaWorkspaces) {
       head,
       '--base-branch',
       `origin/${head}`,
-      '--pr',
-      String(number),
       '--activate'
     ])
-    return { message: `Checked out #${number} in a new worktree` }
+    return { message: `Checked out !${number} in a new worktree` }
   }
 
   return { read, open, list, worktreeOf }

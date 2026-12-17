@@ -84,23 +84,23 @@ test('a row shows the latest waiting question that names it, and none follows to
       {
         terminalId: 'term_e',
         askedAt: 2,
-        text: 'Merge #13 now?',
+        text: 'Merge !13 now?',
         items: [{ ...item, kind: 'pr', state: 'OPEN' }]
       },
       {
         terminalId: 'term_f',
         askedAt: 1,
-        text: 'Close #13?',
+        text: 'Close !13?',
         items: [{ ...item, kind: 'pr', state: 'OPEN' }]
       }
     ]
   })
-  assert.equal(askedKeys().get('acme/app#13')?.text, 'Merge #13 now?')
+  assert.equal(askedKeys().get('acme/app!13')?.text, 'Merge !13 now?')
   setWorkspace(main('term_g'))
   assert.equal(askedKeys().size, 0)
 })
 
-/** Opens a picked PR whose worker cache holds a page at `cached`, while the probe reads `current`. */
+/** Opens a picked MR whose worker cache holds a page at `cached`, while the probe reads `current`. */
 async function pick(cached: string, current: string): Promise<number> {
   const page = (fingerprint: string) => ({
     pr: { repo: 'Acme/App', number: 7, title: fingerprint } as PullRequest,
@@ -129,12 +129,12 @@ async function pick(cached: string, current: string): Promise<number> {
   return sent.filter((call) => call.name === 'pr.get').length
 }
 
-test('a picked PR whose cached page predates its probe is fetched again', async () => {
+test('a picked MR whose cached page predates its probe is fetched again', async () => {
   assert.equal(await pick('before-comment', 'after-comment'), 2)
   assert.equal(getState().pr?.title, 'after-comment')
 })
 
-test('a picked PR whose cached page is current is fetched once', async () => {
+test('a picked MR whose cached page is current is fetched once', async () => {
   assert.equal(await pick('same', 'same'), 1)
   assert.equal(getState().pr?.title, 'same')
 })

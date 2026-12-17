@@ -1,4 +1,4 @@
-// The plugin's worker: every GitHub call goes through `gh` with the signed-in account, from the
+// The plugin's worker: every GitLab call goes through `glab` with the signed-in account, from the
 // focused workspace's folder. Orca transpiles this file when it loads: no build step.
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { Probe, ProbeTarget, WorkspaceRef } from './protocol.ts'
@@ -60,7 +60,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     return answer
   }
 
-  /** What the panel waits on: prefetching beside it slows its GitHub calls down. */
+  /** What the panel waits on: prefetching beside it slows its GitLab calls down. */
   let foreground = 0
   async function inForeground<T>(work: () => Promise<T>): Promise<T> {
     foreground++
@@ -75,7 +75,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   let prefetchedAt = 0
-  /** The worktrees last worked in, one at a time and only while the panel waits on nothing; a merged PR's page is not kept warm. */
+  /** The worktrees last worked in, one at a time and only while the panel waits on nothing; a merged MR's page is not kept warm. */
   async function prefetch(): Promise<void> {
     const trees = (await workspaces.recentWorktrees())
       .filter((tree) => tree.branch && !DEFAULT_BRANCHES.has(tree.branch))
@@ -148,7 +148,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (answer.status !== 'found') return answer
     return { ...answer, mainCheckout: await workspaces.isMainCheckout(dir) }
   }
-  /** The folder whose repository is the workspace's own: none for a bot's home, whose pull requests are what it mentions. */
+  /** The folder whose repository is the workspace's own: none for a bot's home, whose merge requests are what it mentions. */
   async function repoDir(workspace: WorkspaceRef): Promise<string | null> {
     if (await workspaces.isBotHome(workspace)) return null
     return resolveWorkspaceDir(workspace)
@@ -167,9 +167,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   orca.panels.handle('pr.files', ({ repo, number }) => files.list(repo, number))
   orca.panels.handle('pr.patch', ({ repo, number, filename }) => files.patch(repo, number, filename))
-  orca.panels.handle('pr.action', async ({ repo, number, action }) => ({
-    message: await runAction(repo, number, action)
-  }))
+  orca.panels.handle('pr.action', async ({ repo, number, action }) => {
+    try {
+      return { message: await runAction(repo, number, action) }
+    } finally {
+      pullRequest.invalidate(repo, number)
+    }
+  })
   orca.panels.handle('pr.fixPrompt', async ({ repo, number, target }) => ({
     text: await fixPrompt(repo, number, target)
   }))
@@ -194,8 +198,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('pr.agent', async ({ repo, number, headRefName }) => {
     const dir = await dashboard.worktreeOf(repo, headRefName)
     if (!dir) return { terminalId: null, asking: false }
-    const names = (item: { repo: string; number: number }) =>
-      item.number === number && item.repo.toLowerCase() === repo.toLowerCase()
+    const names = (item: { repo: string; number: number; kind: string }) =>
+      item.kind === 'pr' && item.number === number && item.repo.toLowerCase() === repo.toLowerCase()
     const asking = (await questions.waiting(dir)).filter((each) => each.items.some(names))
     return agentTerminal(
       await workspaces.terminalsIn(dir, true),

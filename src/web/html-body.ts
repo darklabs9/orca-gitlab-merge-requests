@@ -1,4 +1,4 @@
-// GitHub's rendered HTML, drawn in place. The frame runs inline scripts, so the HTML is rebuilt
+// GitLab's rendered HTML, drawn in place. The frame runs inline scripts, so the HTML is rebuilt
 // from an allowlist before it reaches the page, and images come through the worker as data URLs.
 import { html, useEffect, useRef } from '../vendor/preact.mjs'
 import { imageData, loadedImage, openExternal, openLightbox } from './store'
@@ -52,7 +52,7 @@ const KEPT = new Set([
   'ul',
   'var'
 ])
-/** Dropped with their content: code, embeds, and GitHub's own interactive chrome. */
+/** Dropped with their content: code, embeds, and GitLab's own interactive chrome. */
 const DROPPED = new Set([
   'script',
   'style',
@@ -103,12 +103,12 @@ function clean(source: Element, target: Element, doc: Document): void {
     const tag = node.tagName.toLowerCase()
     if (DROPPED.has(tag)) continue
     if (tag === 'video') {
-      // a video stays on GitHub: a link keeps it one press away
+      // a video stays on GitLab: a link keeps it one press away
       const src = node.getAttribute('src')
       if (src && safeHref(src)) {
         const link = doc.createElement('a')
         link.setAttribute('href', src)
-        link.textContent = 'Video: open on GitHub'
+        link.textContent = 'Video: open on GitLab'
         target.append(link)
       }
       continue
@@ -149,7 +149,7 @@ function clean(source: Element, target: Element, doc: Document): void {
   }
 }
 
-/** Every https image of these bodies, in reading order and once each: the PR's screenshots. */
+/** Every https image of these bodies, in reading order and once each: the MR's screenshots. */
 export function imageSources(bodies: string[]): string[] {
   const seen = new Set<string>()
   const sources: string[] = []
@@ -185,8 +185,8 @@ async function hydrate(root: HTMLElement): Promise<void> {
         img.classList.remove('loading')
         img.classList.add('failed')
         img.alt = img.alt
-          ? `${img.alt} (could not load, press to open on GitHub)`
-          : 'Image could not load, press to open on GitHub'
+          ? `${img.alt} (could not load, press to open on GitLab)`
+          : 'Image could not load, press to open on GitLab'
       }
     })
   )
@@ -217,7 +217,7 @@ function onClick(event: MouseEvent): void {
   }
 }
 
-/** GitHub signs image URLs (in src and in the link around them) anew on every fetch: without the signatures, an unchanged body reads the same. */
+/** GitLab signs image URLs (in src and in the link around them) anew on every fetch: without the signatures, an unchanged body reads the same. */
 const unsigned = (source: string) => source.replace(/(https:\/\/[^"\s?]+)\?[^"\s]*jwt=[^"\s]*/gi, '$1')
 
 export function HtmlBody({ source, empty }: { source: string; empty?: string }) {
@@ -228,7 +228,7 @@ export function HtmlBody({ source, empty }: { source: string; empty?: string }) 
     if (!root) return
     renderSanitized(source, root)
     void hydrate(root)
-    // redrawn only when the content changed, not when GitHub re-signed its images
+    // redrawn only when the content changed, not when GitLab re-signed its images
   }, [stable])
   if (!source.trim()) return empty ? html`<p class="muted">${empty}</p>` : null
   return html`<div class="markdown-body" ref=${ref} onClick=${onClick}></div>`

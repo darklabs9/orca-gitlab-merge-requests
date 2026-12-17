@@ -7,7 +7,7 @@ const SIZE = 30
 const UNCHECKED_MS = 30_000
 
 /**
- * Full PR pages, reused while the light probe's fingerprint says GitHub has nothing new: switching
+ * Full MR pages, reused while the light probe's fingerprint says GitLab has nothing new: switching
  * back to a worktree costs a cheap probe instead of the large timeline query.
  */
 type Page = { pr: PullRequest; fingerprint: string | null }
@@ -27,7 +27,7 @@ export function pullRequestCache(fingerprintOf: (repo: string, number: number) =
     remember(`${repo}#${number}`, fingerprint, data)
   }
 
-  /** The last full page of a PR, however old, with the fingerprint it was fetched at. */
+  /** The last full page of a MR, however old, with the fingerprint it was fetched at. */
   function peek(repo: string, number: number): { pr: PullRequest; fingerprint: string } | null {
     const hit = pages.get(`${repo}#${number}`)
     return hit?.fingerprint ? { pr: hit.data, fingerprint: hit.fingerprint } : null
@@ -56,7 +56,7 @@ export function pullRequestCache(fingerprintOf: (repo: string, number: number) =
     return pending
   }
 
-  return Object.assign(get, { peek, seed })
+  return Object.assign(get, { peek, seed, invalidate: (repo: string, n: number) => pages.delete(repo + '#' + n) })
 }
 
 /** Runs `work` over `items`, at most `limit` at a time. */

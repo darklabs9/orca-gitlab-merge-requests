@@ -4,12 +4,11 @@ import { conversationText, extractMentions } from './mentions.ts'
 const keys = (text: string, repo: string | null = 'acme/app') =>
   extractMentions(text, repo).map((ref) => `${ref.repo}#${ref.number}`)
 
-test('a conversation names PRs and issues by number, repo and URL', () => {
-  assert.deepEqual(keys('Merged PR #1070, see other/lib#12 and https://github.com/acme/web/issues/9 for the rest.'), [
-    'acme/app#1070',
-    'other/lib#12',
-    'acme/web#9'
-  ])
+test('a conversation names MRs and issues by number, repo and URL', () => {
+  assert.deepEqual(
+    keys('Merged MR #1070, see other/lib#12 and https://gitlab.example.com/acme/web/-/issues/9 for the rest.'),
+    ['acme/app#1070', 'other/lib#12', 'acme/web#9']
+  )
 })
 
 test('each reference is named once, in reading order', () => {
@@ -17,7 +16,7 @@ test('each reference is named once, in reading order', () => {
 })
 
 test('a URL or owner/repo reference does not also read as a bare number', () => {
-  assert.deepEqual(keys('https://github.com/acme/app/pull/55#issuecomment-1 and acme/app#56'), [
+  assert.deepEqual(keys('https://gitlab.example.com/acme/app/-/merge_requests/55#issuecomment-1 and acme/app#56'), [
     'acme/app#55',
     'acme/app#56'
   ])
@@ -33,15 +32,18 @@ test('bare numbers need the worktree repository', () => {
 
 test('a question counts one digit as a reference, prose does not', () => {
   const question = extractMentions('Merge #7 now?', 'acme/app', true)
-  assert.deepEqual(question, [{ repo: 'acme/app', number: 7 }])
+  assert.deepEqual(question, [{ kind: 'issue', repo: 'acme/app', number: 7 }])
   assert.deepEqual(keys('Merge #7 now?'), [])
 })
 
-test('a chat names pull requests of any repository, and what its tools printed is left out', () => {
+test('a chat names merge requests of any repository, and what its tools printed is left out', () => {
   const text = conversationText([
-    { kind: 'message', text: 'I opened https://github.com/acme/app/pull/24 and other/lib#7.' },
-    { kind: 'tool', text: 'gh pr view https://github.com/acme/app/pull/999' },
-    { kind: 'question', text: 'Merge [app #62](https://github.com/acme/app/pull/62)? #31 can wait.' },
+    { kind: 'message', text: 'I opened https://gitlab.example.com/acme/app/-/merge_requests/24 and other/lib#7.' },
+    { kind: 'tool', text: 'glab mr view https://gitlab.example.com/acme/app/-/merge_requests/999' },
+    {
+      kind: 'question',
+      text: 'Merge [app #62](https://gitlab.example.com/acme/app/-/merge_requests/62)? #31 can wait.'
+    },
     { kind: 'message' }
   ])
   // a bot's home is no repository: a bare #31 names nothing there

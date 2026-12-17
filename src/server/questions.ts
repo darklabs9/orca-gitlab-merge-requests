@@ -110,7 +110,7 @@ export function questionStore({ shelf, book, terminalsIn, changed }: Deps) {
     })
   }
 
-  /** The questions waiting in a worktree that name a pull request or an issue, newest first. */
+  /** The questions waiting in a worktree that name a merge request or an issue, newest first. */
   async function waiting(dir: string): Promise<AgentQuestion[]> {
     const list = await all()
     if (list.length === 0) return []
@@ -123,7 +123,7 @@ export function questionStore({ shelf, book, terminalsIn, changed }: Deps) {
         terminalId,
         askedAt,
         text,
-        items: await book.resolve(extractMentions(body, repo, true))
+        items: await book.resolve(extractMentions(body, repo, true, await book.host()))
       }))
     )
     return read.filter((each) => each.items.length > 0).sort((a, b) => b.askedAt - a.askedAt)

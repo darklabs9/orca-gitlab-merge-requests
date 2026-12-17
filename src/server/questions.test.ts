@@ -7,17 +7,18 @@ const item = (ref: Ref): LinkedItem => ({
   kind: 'pr',
   repo: ref.repo,
   number: ref.number,
-  title: `PR ${ref.number}`,
+  title: `MR ${ref.number}`,
   state: 'OPEN',
   isDraft: false,
   stateReason: null
 })
 
 const book: ReferenceBook = {
+  host: async () => 'gitlab.example.com',
   repoOf: async () => 'acme/app',
   learn: async () => undefined,
   itemAt: () => null,
-  // 404 stands for a number GitHub does not know
+  // 404 stands for a number GitLab does not know
   resolve: async (refs) => refs.filter((ref) => ref.number !== 404).map(item)
 }
 
@@ -55,7 +56,7 @@ test('a question keeps its wording and reads references from its options too', (
   assert.equal(readQuestion(null), null)
 })
 
-test('a waiting question names its pull requests in its own worktree only', async () => {
+test('a waiting question names its merge requests in its own worktree only', async () => {
   const { store, shelf } = mount()
   await store.ask('term_a', input('Can I merge #13 and other/lib#2?'), 1_000)
   const [question] = await store.waiting('/work/a')
@@ -75,7 +76,7 @@ test('in a question one digit is a reference, and a question naming nothing is l
   assert.deepEqual(await numbers(store), [[7]])
 })
 
-test('a number GitHub does not know is not shown', async () => {
+test('a number GitLab does not know is not shown', async () => {
   const { store } = mount()
   await store.ask('term_a', input('Is #404 the one?'), 1_000)
   assert.deepEqual(await numbers(store), [])

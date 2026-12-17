@@ -7,7 +7,7 @@ export type Reaction = { content: string; count: number; mine: boolean }
 export type ThreadComment = {
   id: string
   author: Actor
-  /** GitHub's rendered HTML; the panel sanitizes it and loads its images through the worker. */
+  /** GitLab's rendered HTML; the panel sanitizes it and loads its images through the worker. */
   body: string
   createdAt: string
   reactions: Reaction[]
@@ -19,6 +19,7 @@ export type Thread = {
   line: number | null
   isResolved: boolean
   isOutdated: boolean
+  oldSide?: boolean
   diffHunk: string
   comments: ThreadComment[]
 }
@@ -66,7 +67,7 @@ export type MergeMethod = 'MERGE' | 'SQUASH' | 'REBASE'
 
 export type ReviewerState = 'REQUESTED' | 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED'
 
-/** A pull request or issue named from the other side: the issues a PR closes, the PRs that close an issue. */
+/** A merge request or issue named from the other side: the issues a MR closes, the MRs that close an issue. */
 export type LinkedItem = {
   kind: 'pr' | 'issue'
   repo: string
@@ -77,10 +78,10 @@ export type LinkedItem = {
   stateReason: string | null
 }
 
-/** A pull request or issue an agent's conversation named, with when the panel first saw it. */
+/** A merge request or issue an agent's conversation named, with when the panel first saw it. */
 export type Mention = LinkedItem & { seenAt: number }
 
-/** A question an agent is waiting on, with the pull requests and issues its wording names. */
+/** A question an agent is waiting on, with the merge requests and issues its wording names. */
 export type AgentQuestion = { terminalId: string; askedAt: number; text: string; items: LinkedItem[] }
 
 export type PullRequest = {
@@ -117,7 +118,7 @@ export type PullRequest = {
   mergeMethods: MergeMethod[]
   defaultMergeMethod: MergeMethod
   autoMergeAllowed: boolean
-  /** The issues this PR closes when it merges. */
+  /** The issues this MR closes when it merges. */
   closingIssues: LinkedItem[]
   timeline: TimelineEntry[]
   /** Every review thread, unresolved first, for the Threads tab and the blocker count. */
@@ -141,14 +142,14 @@ export type Issue = {
   reactions: Reaction[]
   labels: { name: string; color: string }[]
   assignees: Actor[]
-  /** The pull requests that close it when they merge. */
+  /** The merge requests that close it when they merge. */
   linkedPulls: LinkedItem[]
   timeline: TimelineEntry[]
 }
 
 export type IssueAction =
   | { kind: 'comment'; body: string }
-  | { kind: 'close'; reason: 'completed' | 'not planned'; body: string }
+  | { kind: 'close'; body: string }
   | { kind: 'reopen' }
   | { kind: 'react'; subjectId: string; content: string; add: boolean }
 
@@ -159,8 +160,8 @@ export type IssueAction =
 export type WorkspaceRef = { id: string | null; branch: string; displayName: string; terminalIds: string[] }
 
 /**
- * The cheap question asked every few seconds: which PR the branch has and a fingerprint of what
- * would change on screen. The worker decides when it actually needs GitHub to answer it.
+ * The cheap question asked every few seconds: which MR the branch has and a fingerprint of what
+ * would change on screen. The worker decides when it actually needs GitLab to answer it.
  */
 export type Probe =
   | {
@@ -169,11 +170,11 @@ export type Probe =
       number: number
       fingerprint: string
       nextCheckMs: number
-      /** When GitHub was last read for this answer, which may come from the worker's memory. */
+      /** When GitLab was last read for this answer, which may come from the worker's memory. */
       checkedAt: number
       /** The workspace is the repository's main checkout, which Orca never deletes. */
       mainCheckout?: boolean
-      /** On a worktree's first probe, the PR's full page from the same round trip. */
+      /** On a worktree's first probe, the MR's full page from the same round trip. */
       page?: PullRequest
     }
   | {
@@ -185,7 +186,7 @@ export type Probe =
       checkedAt: number
     }
 
-/** The workspace's own PR, or one picked from a list. */
+/** The workspace's own MR, or one picked from a list. */
 export type ProbeTarget = { kind: 'workspace'; workspace: WorkspaceRef } | { kind: 'pr'; repo: string; number: number }
 
 export type ChangedFile = {
@@ -199,7 +200,7 @@ export type ChangedFile = {
 
 export type Action =
   | { kind: 'merge'; method: MergeMethod; headOid: string | null; admin: boolean }
-  | { kind: 'enableAutoMerge'; method: MergeMethod }
+  | { kind: 'enableAutoMerge'; headOid: string | null; method: MergeMethod }
   | { kind: 'disableAutoMerge' }
   | { kind: 'ready' }
   | { kind: 'draft' }
@@ -207,7 +208,7 @@ export type Action =
   | { kind: 'reopen' }
   | { kind: 'updateBranch'; rebase: boolean }
   | { kind: 'comment'; body: string }
-  | { kind: 'review'; event: 'approve' | 'request-changes' | 'comment'; body: string }
+  | { kind: 'review'; headOid: string | null; event: 'approve' | 'request-changes' | 'comment'; body: string }
   | { kind: 'reply'; threadId: string; body: string }
   | { kind: 'resolve'; threadId: string; resolved: boolean }
   | { kind: 'react'; subjectId: string; content: string; add: boolean }
@@ -229,11 +230,11 @@ export type InboxItem = {
   comments: number
   isDraft: boolean
   headRefName: string | null
-  /** The PR's head lives in the same repository, so a worktree can check its branch out. */
+  /** The MR's head lives in the same repository, so a worktree can check its branch out. */
   sameRepo: boolean
   checks: 'success' | 'failure' | 'pending' | 'none'
   reviewDecision: string | null
-  /** The repository is an Orca project on this machine, so the PR can open in a workspace. */
+  /** The repository is an Orca project on this machine, so the MR can open in a workspace. */
   inOrca: boolean
 }
 
@@ -253,15 +254,15 @@ declare module 'orca' {
   interface PluginRequests {
     /** `maxAgeMs` tightens the usual pace once: what the user comes back to should not be a minute old. */
     'pr.probe': { input: { target: ProbeTarget; force: boolean; maxAgeMs: number | null }; output: Probe }
-    /** A repository's pull requests or issues, like its Pull requests and Issues pages on GitHub. */
+    /** A repository's merge requests or issues, like its Merge requests and Issues pages on GitLab. */
     'repo.list': { input: { repo: string; state: PullState; kind: ListKind }; output: RepoPulls }
     'issue.get': { input: PrRef; output: Issue }
     'issue.action': { input: PrRef & { action: IssueAction }; output: { message: string } }
     /** The page with the fingerprint of the state it shows, which a cached page can be behind. */
     'pr.get': { input: PrRef; output: { pr: PullRequest; fingerprint: string | null } }
-    /** The worktree's PR as the worker last fetched it, at any age, to draw before the probe answers. */
+    /** The worktree's MR as the worker last fetched it, at any age, to draw before the probe answers. */
     'pr.cached': { input: { workspace: WorkspaceRef }; output: { pr: PullRequest; fingerprint: string } | null }
-    /** Loads, in the background, the PR of every worktree on a branch, so switching to one is instant. */
+    /** Loads, in the background, the MR of every worktree on a branch, so switching to one is instant. */
     'pr.prefetch': { input: Record<string, never>; output: { started: boolean } }
     'pr.files': { input: PrRef; output: { files: ChangedFile[]; truncated: boolean } }
     'pr.patch': { input: PrRef & { filename: string }; output: { patch: string | null } }
@@ -272,19 +273,19 @@ declare module 'orca' {
     'pr.image': { input: { url: string }; output: { dataUrl: string } }
     /** Opens a file of the workspace's worktree in Orca's editor, at a line when given. */
     'file.open': { input: { workspace: WorkspaceRef; path: string; line: number | null }; output: { opened: boolean } }
-    /** Reads what the worktree's terminals show and returns the PRs and issues named there so far. */
+    /** Reads what the worktree's terminals show and returns the MRs and issues named there so far. */
     'mentions.scan': { input: { workspace: WorkspaceRef }; output: { mentions: Mention[] } }
-    /** The questions the worktree's agents are waiting on that name a pull request or an issue. */
+    /** The questions the worktree's agents are waiting on that name a merge request or an issue. */
     'questions.get': { input: { workspace: WorkspaceRef }; output: { questions: AgentQuestion[] } }
-    /** Removes the workspace's worktree from Orca once its PR is merged; never the repository's main checkout. */
+    /** Removes the workspace's worktree from Orca once its MR is merged; never the repository's main checkout. */
     'workspace.remove': { input: { workspace: WorkspaceRef }; output: null }
-    /** The agent working on a PR: a terminal of the worktree on its branch, the one asking about it first. */
+    /** The agent working on a MR: a terminal of the worktree on its branch, the one asking about it first. */
     'pr.agent': { input: PrRef & { headRefName: string }; output: { terminalId: string | null; asking: boolean } }
     /** Shows that agent's workspace and terminal tab in Orca. */
     'agent.open': { input: { terminalId: string }; output: { opened: boolean } }
     'agent.send': { input: { terminalId: string; text: string }; output: { accepted: boolean } }
     'inbox.get': { input: { force: boolean }; output: Inbox }
-    /** Reveals the worktree already on the PR's branch, or creates one that checks it out. */
+    /** Reveals the worktree already on the MR's branch, or creates one that checks it out. */
     'inbox.open': { input: { repo: string; number: number }; output: { message: string } }
   }
   interface PluginPanelEvents {

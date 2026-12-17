@@ -6,7 +6,7 @@ export function inboxItem(overrides: Partial<InboxItem> = {}): InboxItem {
     repo: 'acme/app',
     number: 42,
     title: 'feat: add the thing',
-    url: 'https://github.com/acme/app/pull/42',
+    url: 'https://GitLab/acme/app/pull/42',
     author: 'octocat',
     updatedAt: new Date().toISOString(),
     state: 'OPEN',

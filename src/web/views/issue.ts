@@ -1,5 +1,5 @@
-// One issue in the panel, drawn like the pull request view without what only a PR has (merge
-// state, checks, files): its header, the pull requests that close it, then its conversation.
+// One issue in the panel, drawn like the merge request view without what only a MR has (merge
+// state, checks, files): its header, the merge requests that close it, then its conversation.
 import type { Issue } from '../../protocol'
 import { freshness } from '../../ui/format'
 import { html, useState } from '../../vendor/preact.mjs'
@@ -12,7 +12,7 @@ function stateLabel(issue: Issue): string {
   return issue.stateReason === 'NOT_PLANNED' ? 'Not planned' : 'Closed'
 }
 
-/** GitHub's label colour as a dot: the name stays in the panel's own text colour, readable in both themes. */
+/** GitLab's label colour as a dot: the name stays in the panel's own text colour, readable in both themes. */
 function Labels({ issue }: { issue: Issue }) {
   if (issue.labels.length === 0 && issue.assignees.length === 0) return null
   return html`<div class="meta-row">
@@ -45,8 +45,8 @@ function Header({ issue }: { issue: Issue }) {
       </button>
       <button
         class="icon-btn"
-        title="Open on GitHub"
-        aria-label="Open on GitHub"
+        title="Open on GitLab"
+        aria-label="Open on GitLab"
         onClick=${() => openExternal(issue.url)}
       >
         <${Icon} name="externalLink" />
@@ -57,15 +57,15 @@ function Header({ issue }: { issue: Issue }) {
         <${Icon} name=${icon.name} class=${`tone-${icon.tone}`} />
         <span class="number">#${issue.number}</span>
         <span class=${`badge ${icon.tone}`}>${stateLabel(issue)}</span>
-        <${AskedHere} repo=${issue.repo} number=${issue.number} />
+        <${AskedHere} issue=${true} repo=${issue.repo} number=${issue.number} />
       </div>
       <h1>${issue.title}</h1>
       <${Labels} issue=${issue} />
-      <${LinkedItems} verb="Linked pull requests" items=${issue.linkedPulls} />
+      <${LinkedItems} verb="Linked merge requests" items=${issue.linkedPulls} />
     </header>`
 }
 
-/** Comment, and close or reopen, as GitHub's issue form does: closing with text posts it first. */
+/** Comment, and close or reopen, as GitLab's issue form does: closing with text posts it first. */
 function Composer({ issue }: { issue: Issue }) {
   const { busy } = useAppState()
   const [text, setText] = useState('')
@@ -93,23 +93,16 @@ function Composer({ issue }: { issue: Issue }) {
       ${
         issue.state === 'OPEN'
           ? html`<button
-                class="btn outline"
-                disabled=${!idle}
-                onClick=${send('Closing', { kind: 'close', reason: 'completed', body: text })}
-              >
-                <${Icon}
-                  name="circleCheck"
-                  size=${14}
-                  class="tone-done"
-                />${withText ? 'Close with comment' : 'Close issue'}
-              </button>
-              <button
-                class="btn ghost"
-                disabled=${!idle}
-                onClick=${send('Closing', { kind: 'close', reason: 'not planned', body: text })}
-              >
-                <${Icon} name="circleSlash" size=${14} />Not planned
-              </button>`
+              class="btn outline"
+              disabled=${!idle}
+              onClick=${send('Closing', { kind: 'close', body: text })}
+            >
+              <${Icon}
+                name="circleCheck"
+                size=${14}
+                class="tone-done"
+              />${withText ? 'Close with comment' : 'Close issue'}
+            </button>`
           : html`<button class="btn outline" disabled=${!idle} onClick=${send('Reopening', { kind: 'reopen' })}>
               <${Icon} name="circleDot" size=${14} class="tone-success" />Reopen
             </button>`

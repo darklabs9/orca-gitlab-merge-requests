@@ -1,4 +1,4 @@
-// A repository's pull requests or issues in Orca's list style, the kind picked on top as GitHub's
+// A repository's merge requests or issues in Orca's list style, the kind picked on top as GitLab's
 // repository tabs do, then Open and Closed. With no repository to show, what involves you everywhere.
 import type { Inbox, InboxItem, InboxSection, LinkedItem } from '../../protocol'
 import { describeLinked, describeRow, stateOf } from '../../ui/format'
@@ -65,7 +65,7 @@ function Rows({ items, showRepo, current }: { items: InboxItem[]; showRepo: bool
   return html`<div class="list">
     ${items.map((item) => {
       const icon = iconOf(item)
-      const key = `${item.repo}#${item.number}`
+      const key = `${item.repo}${item.kind === 'issue' ? '#' : '!'}${item.number}`
       const isCurrent = key === current
       const question = asked.get(key.toLowerCase())
       return html`<button
@@ -100,7 +100,7 @@ function Section({ title, section, empty }: { title: string; section: InboxSecti
       section.total > section.items.length
         ? html`<div>
             <button class="btn ghost sm" onClick=${() => openExternal(section.viewAllUrl)}>
-              View all ${section.total} on GitHub
+              View all ${section.total} on GitLab
             </button>
           </div>`
         : null
@@ -116,7 +116,7 @@ const MENTIONED_SHOWN = 8
  */
 function Mentioned({ inbox }: { inbox: Inbox | null }) {
   const [all, setAll] = useState(false)
-  const keyOf = (item: { repo: string; number: number }) => `${item.repo}#${item.number}`.toLowerCase()
+  const keyOf = (item: LinkedItem) => `${item.repo}${item.kind === 'issue' ? '#' : '!'}${item.number}`.toLowerCase()
   const listed = new Set((inbox ? [inbox.review, inbox.mine, inbox.issues] : []).flatMap((s) => s.items).map(keyOf))
   const named = shownMentions().filter((mention) => !listed.has(keyOf(mention)))
   if (named.length === 0) return null
@@ -162,22 +162,22 @@ function Mentioned({ inbox }: { inbox: Inbox | null }) {
 
 function Dashboard() {
   const { inbox, listError } = useAppState()
-  // what the agents named is known before GitHub answers: it shows at once, and through a failed load
+  // what the agents named is known before GitLab answers: it shows at once, and through a failed load
   if (!inbox) {
     return html`<div class="stack" style="gap:16px">
       <${Mentioned} inbox=${null} />
-      ${listError ? null : html`<p class="empty">Loading your pull requests...</p>`}
+      ${listError ? null : html`<p class="empty">Loading your merge requests...</p>`}
     </div>`
   }
   return html`<div class="stack" style="gap:16px">
     <${Mentioned} inbox=${inbox} />
     <${Section} title="Review requests" section=${inbox.review} empty="Nothing is waiting for your review." />
-    <${Section} title="Your pull requests" section=${inbox.mine} empty="You have no open pull request." />
+    <${Section} title="Your merge requests" section=${inbox.mine} empty="You have no open merge request." />
     <${Section} title="Your issues" section=${inbox.issues} empty="No open issue involves you." />
   </div>`
 }
 
-/** The focused worktree's PR stays one press away: pinned at the head of the rows when they leave it out. */
+/** The focused worktree's MR stays one press away: pinned at the head of the rows when they leave it out. */
 function ThisBranch() {
   const { pr } = useAppState()
   const own = workspacePullRequest()
@@ -185,13 +185,13 @@ function ThisBranch() {
   if (shownPulls()?.items.some((each) => each.repo === own.repo && each.number === own.number)) return null
   const loaded = pr && pr.repo === own.repo && pr.number === own.number ? pr : null
   const icon = loaded ? prIcon(loaded) : { name: 'gitPullRequest' as const, tone: 'neutral' }
-  const question = askedKeys().get(`${own.repo}#${own.number}`.toLowerCase())
+  const question = askedKeys().get(`${own.repo}!${own.number}`.toLowerCase())
   return html`<div class="list pin">
     <button class=${`list-row current${question ? ' asked' : ''}`} aria-current="true" onClick=${showWorkspace}>
       <${Icon} name=${icon.name} size=${16} class=${`tone-${icon.tone}`} />
       <span class="body">
-        <span class="primary">${loaded?.title ?? `Pull request #${own.number}`}</span>
-        <span class="secondary">#${own.number}${loaded ? `, ${stateOf(loaded).label.toLowerCase()}` : ''}</span>
+        <span class="primary">${loaded?.title ?? `Merge request !${own.number}`}</span>
+        <span class="secondary">!${own.number}${loaded ? `, ${stateOf(loaded).label.toLowerCase()}` : ''}</span>
       </span>
       <span class="side"
         ><span class="tag">This branch</span>${question ? html`<${QuestionTag} question=${question} />` : null}</span
@@ -210,7 +210,7 @@ function mentionCount(kind: 'pr' | 'issue') {
   // only what the selected Open or Closed rows can hold, so the counts match the tags below them
   const fits = (item: LinkedItem) =>
     item.kind === kind && item.repo.toLowerCase() === repo && (item.state === 'OPEN') === (listState === 'open')
-  const keyOf = (item: LinkedItem) => `${item.repo}#${item.number}`.toLowerCase()
+  const keyOf = (item: LinkedItem) => `${item.repo}${item.kind === 'issue' ? '#' : '!'}${item.number}`.toLowerCase()
   const asked = new Set(
     questions
       .flatMap((question) => question.items)
@@ -239,12 +239,12 @@ function Repository({ repo }: { repo: string }) {
   const data = shownPulls()
   const total = data ? (listState === 'open' ? data.open : data.closed) : 0
   const own = workspacePullRequest()
-  const noun = listKind === 'pr' ? 'pull requests' : 'issues'
+  const noun = listKind === 'pr' ? 'merge requests' : 'issues'
   return html`<div class="stack">
     <div class="tabs" role="group" aria-label=${`What to list in ${repo}`}>
       ${(
         [
-          ['pr', 'Pull requests', 'gitPullRequest'],
+          ['pr', 'Merge requests', 'gitPullRequest'],
           ['issue', 'Issues', 'circleDot']
         ] as const
       ).map(
@@ -278,14 +278,14 @@ function Repository({ repo }: { repo: string }) {
           : html`<${Rows}
               items=${data.items}
               showRepo=${false}
-              current=${listKind === 'pr' && own ? `${own.repo}#${own.number}` : null}
+              current=${listKind === 'pr' && own ? `${own.repo}!${own.number}` : null}
             />`
     }
     ${
       data && total > data.items.length
         ? html`<div>
             <button class="btn ghost sm" onClick=${() => openExternal(data.viewAllUrl)}>
-              View all ${total} on GitHub
+              View all ${total} on GitLab
             </button>
           </div>`
         : null
@@ -293,7 +293,7 @@ function Repository({ repo }: { repo: string }) {
   </div>`
 }
 
-/** The list, reached from a PR's back button or shown when the branch has no PR. */
+/** The list, reached from a MR's back button or shown when the branch has no MR. */
 export function ListView({ reason }: { reason?: string }) {
   const { listError, listLoading } = useAppState()
   const repo = currentRepo()
@@ -301,7 +301,7 @@ export function ListView({ reason }: { reason?: string }) {
     <div class="topbar">
       <span class="row grow" style="padding-left:6px">
         <${Icon} name="gitPullRequest" size=${14} class="muted" />
-        <span class="xs truncate">${repo ?? 'GitHub'}</span>
+        <span class="xs truncate">${repo ?? 'GitLab'}</span>
       </span>
       <button
         class="icon-btn"
@@ -315,7 +315,7 @@ export function ListView({ reason }: { reason?: string }) {
     </div>
     ${reason ? html`<p class="xs muted" style="margin:0 0 4px">${reason}</p>` : null}
     <div class="stack" style="padding-top:12px">
-      ${listError ? html`<p class="notice danger">Could not reach GitHub: ${listError}</p>` : null}
+      ${listError ? html`<p class="notice danger">Could not reach GitLab: ${listError}</p>` : null}
       ${repo ? html`<${Repository} repo=${repo} />` : html`<${Dashboard} />`}
     </div>
   </div>`
